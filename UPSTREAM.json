@@ -1,18 +1,38 @@
 {
   "repository": "https://github.com/mozziexwz/node",
-  "tag": "v2.12.0",
-  "commit": "bd9357ccd2b0e0d3582e203095388414acc4bc33",
+  "tag": "v2.14.0",
+  "commit": "9694965f6099c40143104423d12a4ad1d9c9af00",
   "files": [
     {
       "path": "installers/gost.json",
       "from": "deploy/install-agent.sh",
-      "sha256": "208194976221b3ab7881b7b7d4eec4e974c9a365360746d8b4dde17ca835e24d",
+      "sha256": "1b26bf2f100d20721dcb02546225a00c6aa57e14938755e29e29adba9e48fbbf",
       "derived": true
     },
     {
       "path": "installers/node/msboost.sh",
       "from": "installers/node/msboost.sh",
       "sha256": "4d6e93f794862a98e5ba54080a19f976ff72015d2f912fe586cb8f071879368e"
+    },
+    {
+      "path": "installers/reinstall/LICENSE",
+      "from": "installers/reinstall/LICENSE",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "path": "installers/reinstall/manifest.json",
+      "from": "installers/reinstall/manifest.json",
+      "sha256": "93e02a684194edc09608c43850af803715098f5f49108cae5c8775e95be713bb"
+    },
+    {
+      "path": "installers/reinstall/reinstall.sh",
+      "from": "installers/reinstall/reinstall.sh",
+      "sha256": "5683838626eeda9236c3d119e497668c25b2db70d586c979100bcb6adc888a1c"
+    },
+    {
+      "path": "installers/reinstall/reinstall.upstream.sh",
+      "from": "installers/reinstall/reinstall.upstream.sh",
+      "sha256": "da118210a149ec055aaa9b0c4d48a3c71ec71268976fda27e7cf549113898458"
     },
     {
       "path": "internal/executor/bbr.go",
@@ -42,12 +62,12 @@
     {
       "path": "internal/executor/diagnostics.go",
       "from": "internal/executor/diagnostics.go",
-      "sha256": "62b7f7aed829beb9d2c632e7ce5b5c492f8eb11024e83df1fe3302b01750a259"
+      "sha256": "f1a11fb56c393a41c7e1edcf5324b2ef8e849c9626b101105eb1f652107c9714"
     },
     {
       "path": "internal/executor/engine.go",
       "from": "internal/executor/engine.go",
-      "sha256": "2fa9e4ac134a453827ed1f1fd44ddfebe05770d4e78dfd981932ec4a12119804"
+      "sha256": "5356ce5e8de1348df2ae2939e6d4266c36263a1a667e9c7dc650652b524fafa5"
     },
     {
       "path": "internal/executor/executor_test.go",
@@ -75,14 +95,24 @@
       "sha256": "f820560f240b4c9eb87b85f9dcde8c7fc5fa24b7320004ebb1f4c6ecfa426d3e"
     },
     {
+      "path": "internal/executor/gost.go",
+      "from": "internal/executor/gost.go",
+      "sha256": "1f89cbaf1b8240aba052444c738560b614b5fe8a504f278e736c41efef040590"
+    },
+    {
+      "path": "internal/executor/gost_test.go",
+      "from": "internal/executor/gost_test.go",
+      "sha256": "280b1c3325cc1a3269cf04d15feb01902234473d62defbb3b49477f35edcfea4"
+    },
+    {
       "path": "internal/executor/node_upgrade.go",
       "from": "internal/executor/node_upgrade.go",
-      "sha256": "e2bec7dd12140f98178bc60f7879baf7a6319dcef5871d56b96d0b794d623cb4"
+      "sha256": "d91d868e2ef56a28d44e7c6df5cddfd6377d9520fbdd7a1b3c8be74d60fc94e5"
     },
     {
       "path": "internal/executor/relay_cache.go",
       "from": "internal/executor/relay_cache.go",
-      "sha256": "2695b520c12fba4a5bd729bc5221d18eb7c5597b2f1a25ddd45937d2584ff01b"
+      "sha256": "0d871e9e296befa6cd67e45bf6905e99d406a3ad18b6a449d2f6234bcdcc54c0"
     },
     {
       "path": "internal/executor/relay_cache_test.go",
@@ -102,7 +132,7 @@
     {
       "path": "internal/executor/relay_script.go",
       "from": "internal/executor/relay_script.go",
-      "sha256": "17ba1c53255f863c8c9df813e97af9da757fe3f5faeb35837c6657bfc465624a"
+      "sha256": "0c52266e2e587d5a1965d3f0a7c253efd9b56543448b6aa368cc9ad3a2b6a618"
     },
     {
       "path": "internal/executor/relay_service_test.go",
@@ -127,7 +157,7 @@
     {
       "path": "internal/executor/ssh.go",
       "from": "internal/executor/ssh.go",
-      "sha256": "3bd0e2215cedd5e49db45faa569235f27f5f4d58f79ee8638b31db313b31e2ba"
+      "sha256": "9fef187f0199b2eb5315a551be8d63a18844a4e943845040f609b9e81d622e82"
     },
     {
       "path": "internal/executor/sshkey.go",
@@ -142,7 +172,12 @@
     {
       "path": "internal/executor/types.go",
       "from": "internal/executor/types.go",
-      "sha256": "6524878c9c6e4d8ed43d567a7fbe71e3c1c5a75992e442a1c41387ea6e03ae45"
+      "sha256": "ff23fbbdec2386d57e9233e7a6427524ba8c2a53b0664f0cd1d2475c7d863322"
+    },
+    {
+      "path": "internal/executor/unattended_test.go",
+      "from": "internal/executor/unattended_test.go",
+      "sha256": "88e523cb7f4793e5bc206e77a63604d438c6870d1ccac3fc0f41316e93fa588f"
     },
     {
       "path": "internal/executor/validation.go",

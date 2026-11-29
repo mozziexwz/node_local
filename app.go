@@ -75,10 +75,16 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if !a.runner.Busy() {
 		return false
 	}
+	message := "关闭程序会断开连接，服务器上的操作可能还会继续。确定关闭吗？"
+	for _, e := range a.runner.Running() {
+		if e.Kind == tasks.DD {
+			message = "DD 重装正在进行。关闭程序会断开连接，服务器可能已经开始重装，之后请先在 VPS 服务商控制台核实。确定关闭吗？"
+		}
+	}
 	answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 		Type:    runtime.QuestionDialog,
 		Title:   "有操作正在进行",
-		Message: "关闭程序会断开连接，服务器上的操作可能还会继续。确定关闭吗？",
+		Message: message,
 	})
 	return err != nil || (answer != "Yes" && answer != "是")
 }
@@ -222,7 +228,7 @@ func (a *App) SecretNeeded(serverID, kind string) (string, error) {
 // StartTask begins an operation; see tasks.Kind.
 func (a *App) StartTask(kind, serverID, password, passphrase string, opts TaskOptions) (tasks.Event, error) {
 	o := tasks.Options{FrontID: opts.FrontID, FrontSecret: tasks.Secret{Password: opts.FrontPassword, Passphrase: opts.FrontPassphrase},
-		Remark: strings.TrimSpace(opts.Remark), RateMbps: opts.RateMbps, Target: opts.Target, UDP: opts.UDP, Action: opts.Action, Items: opts.Items}
+		Remark: strings.TrimSpace(opts.Remark), RateMbps: opts.RateMbps, Target: opts.Target, UDP: opts.UDP, Action: opts.Action, Items: opts.Items, DD: opts.DD}
 	if opts.ConfigName != "" {
 		path, err := a.configPath(opts.ConfigName)
 		if err != nil {
@@ -232,6 +238,10 @@ func (a *App) StartTask(kind, serverID, password, passphrase string, opts TaskOp
 	}
 	return a.runner.Start(tasks.Kind(kind), serverID, tasks.Secret{Password: password, Passphrase: passphrase}, o)
 }
+
+// RelaysInto counts the relays built by this program on other servers that
+// forward to this one, which a DD reinstall leaves without a target.
+func (a *App) RelaysInto(serverID string) int { return a.runner.RelaysInto(serverID) }
 
 // ---- configurations and friend relays ----
 

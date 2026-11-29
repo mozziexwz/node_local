@@ -3,7 +3,19 @@ import {api, errorText, kindLabels, Overview, TaskRecord} from '../api'
 import type {AskConfirm} from '../App'
 import {Banner, Card, formatElapsed, formatTime} from '../components'
 
-const stateLabels: Record<string, string> = {succeeded: '成功', failed: '未完成', cancelled: '已取消'}
+const stateLabels: Record<string, string> = {succeeded: '成功', executed: '已提交重装', unknown: '结果待核实', failed: '未完成', cancelled: '已取消'}
+
+// A submitted DD or one whose submission is not known is neither a success
+// nor a failure: it is shown in amber with its own words.
+function stateClass(state: string): string {
+    if (state === 'succeeded') return 'ok'
+    return state === 'executed' || state === 'unknown' ? 'warn-text' : 'bad'
+}
+
+function stateText(r: TaskRecord): string {
+    if (r.state === 'succeeded' || r.state === 'executed' || r.state === 'unknown') return stateLabels[r.state]
+    return r.outcome.message || stateLabels[r.state]
+}
 
 export function Records(props: {overview: Overview, confirm: AskConfirm}) {
     const [records, setRecords] = useState<TaskRecord[] | null>(null)
@@ -34,7 +46,7 @@ export function Records(props: {overview: Overview, confirm: AskConfirm}) {
         <div className="page fill">
             {error && <Banner kind="error" onClose={() => setError('')}>{error}</Banner>}
             <Card title="任务记录" className="records" actions={records && records.length > 0 && <button className="small" onClick={clear}>清空记录</button>}>
-                {records && records.length === 0 && <p className="empty">还没有任务记录。部署、升级、取回配置、建中转和卸载会记在这里。</p>}
+                {records && records.length === 0 && <p className="empty">还没有任务记录。部署、升级、取回配置、建中转、卸载和 DD 重装会记在这里。</p>}
                 {records && records.length > 0 && (
                     <div className="table-scroll">
                         <table className="list">
@@ -45,9 +57,7 @@ export function Records(props: {overview: Overview, confirm: AskConfirm}) {
                                         <td>{formatTime(r.started)}</td>
                                         <td>{r.server}</td>
                                         <td>{kindLabels[r.kind]}</td>
-                                        <td className={r.state === 'succeeded' ? 'ok' : 'bad'}>
-                                            {r.state === 'succeeded' ? '成功' : r.outcome.message || stateLabels[r.state]}
-                                        </td>
+                                        <td className={stateClass(r.state)}>{stateText(r)}</td>
                                         <td>{formatElapsed(r.finished - r.started)}</td>
                                     </tr>
                                 ))}
@@ -58,7 +68,7 @@ export function Records(props: {overview: Overview, confirm: AskConfirm}) {
             </Card>
             {record && o && (
                 <Card title={`${formatTime(record.started)} ${kindLabels[record.kind]} · ${record.server}`}
-                      actions={<span className={'small ' + (record.state === 'succeeded' ? 'ok' : 'bad')}>{stateLabels[record.state]}</span>}>
+                      actions={<span className={'small ' + stateClass(record.state)}>{stateLabels[record.state]}</span>}>
                     <dl className="facts">
                         <dt>服务器</dt><dd>{record.address}，指纹 <span className="fp">{record.fingerprint}</span></dd>
                         {o.message && <><dt>结果</dt><dd>{o.message}</dd></>}
@@ -67,6 +77,7 @@ export function Records(props: {overview: Overview, confirm: AskConfirm}) {
                         {o.share ? <><dt>发给朋友</dt><dd className="path">{o.share}</dd></>
                             : o.entry && <><dt>中转入口</dt><dd className="path">{o.entry}</dd></>}
                         {o.configPath && <><dt>配置文件</dt><dd className="path">{o.configPath}</dd></>}
+                        {o.dd && <><dt>重装后 SSH</dt><dd>Debian 12，端口 {o.dd.port}，root {o.dd.login === 'key' ? '私钥登录' : '密码登录'}</dd></>}
                     </dl>
                 </Card>
             )}

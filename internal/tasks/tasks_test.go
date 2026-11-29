@@ -5,8 +5,10 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,6 +46,10 @@ type fakeServer struct {
 	block     bool
 	fail      error
 	inventory string // JSON of the relay list
+	// A DD's reboot waits for ddReboot to close when it is set; ddUnknown
+	// keeps the connection up after the reboot is submitted.
+	ddReboot  chan struct{}
+	ddUnknown bool
 }
 
 func (f *fakeServer) Probe(context.Context, string, int) (string, string, error) {
@@ -74,6 +80,20 @@ func (f *fakeServer) Run(ctx context.Context, s executor.SSH, script string) ([]
 		return nil, f.fail
 	}
 	switch {
+	case strings.Contains(script, "systemctl reboot"): // a DD submits the reboot
+		if f.ddReboot != nil {
+			select {
+			case <-f.ddReboot:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if f.ddUnknown {
+			return []byte("MSBOOST_REBOOT_SUBMITTED=1\n"), nil
+		}
+		return []byte("MSBOOST_REBOOT_SUBMITTED=1\n"), io.EOF // the server went down
+	case strings.Contains(script, "MSBOOST_PREPARED=1"): // a DD prepares the reinstall
+		return []byte("MSBOOST_PREPARED=1\n"), nil
 	case script == "uname -m\n":
 		return []byte("x86_64\n"), nil
 	case strings.Contains(script, "MSBOOST_READY=1"):
@@ -93,7 +113,7 @@ func (f *fakeServer) Run(ctx context.Context, s executor.SSH, script string) ([]
 		if strings.Contains(script, "udp=$(printf '%s' '"+b64("1")+"' | base64 -d)") {
 			udp = "MSBOOST_RELAY_UDP=1\n"
 		}
-		return []byte("MSBOOST_BBR=enabled\nMSBOOST_RELAY_PORT=" + port + "\n" + udp), nil
+		return []byte("MSBOOST_GOST_ATTEMPTS=direct:ok\nMSBOOST_GOST_MS=1200\nMSBOOST_GOST_SOURCE=direct\nMSBOOST_BBR=enabled\nMSBOOST_RELAY_PORT=" + port + "\n" + udp), nil
 	case strings.Contains(script, "MSBOOST_INVENTORY"):
 		return []byte("MSBOOST_OS=Debian 12\nMSBOOST_INVENTORY=" + b64(f.inventory) + "\n"), nil
 	case strings.Contains(script, "MSBOOST_MANAGE"):
@@ -602,5 +622,232 @@ func TestForwardRefusesItself(t *testing.T) {
 	final, _ := h.wait(h.start(Forward, h.relay, Options{Target: "1.1.1.1:30512"}).ID)
 	if final.State != "failed" || final.Outcome.ErrorCode != "invalid_target" {
 		t.Fatalf("forward to itself %+v", final.Outcome)
+	}
+}
+
+// readLogs returns everything the task log holds. It closes the log.
+func (h *harness) readLogs() string {
+	h.t.Helper()
+	h.log.Close()
+	logs, _ := filepath.Glob(filepath.Join(h.logDir, "*.log"))
+	var all strings.Builder
+	for _, p := range logs {
+		raw, _ := os.ReadFile(p)
+		all.Write(raw)
+	}
+	return all.String()
+}
+
+// Relays ask the engine how GOST was fetched and write it to the log.
+func TestRelaysLogWhereGostCameFrom(t *testing.T) {
+	h := newHarness(t)
+	path := writeNodeConfig(t, h)
+	if final, _ := h.wait(h.start(Relay, h.relay, Options{ConfigPath: path}).ID); final.State != "succeeded" {
+		t.Fatalf("relay %+v", final.Outcome)
+	}
+	if final, _ := h.wait(h.start(Forward, h.front, Options{Target: "9.9.9.9:30512"}).ID); final.State != "succeeded" {
+		t.Fatalf("forward %+v", final.Outcome)
+	}
+	noFallback := "allow_fallback=$(printf '%s' '" + b64("0") + "' | base64 -d)"
+	for _, s := range h.fake.scripts {
+		if strings.Contains(s, "MSBOOST_RELAY_PORT") && !strings.Contains(s, noFallback) {
+			t.Fatal("a relay may wait for an SSH push this program never makes")
+		}
+	}
+	if logs := h.readLogs(); strings.Count(logs, "中转下载来源：direct（1200 ms），尝试：direct ok") != 2 {
+		t.Fatalf("log:\n%s", logs)
+	}
+}
+
+func ddOptions() *executor.DDOptions {
+	return &executor.DDOptions{ConfirmErase: true, PortMode: "new", NewPort: 2222, PasswordMode: "new", NewPassword: "new-root-pass-1"}
+}
+
+// A submitted DD moves the server to its new port and forgets what the old
+// system ran. The host key stays until the user trusts the new one, and the
+// new password is nowhere on this computer.
+func TestDDSubmittedForgetsTheOldSystem(t *testing.T) {
+	h := newHarness(t)
+	h.wait(h.start(Deploy, h.server, Options{}).ID)
+	h.wait(h.start(Forward, h.server, Options{Target: "9.9.9.9:30512"}).ID)
+	h.wait(h.start(Relay, h.relay, Options{ConfigPath: writeNodeConfig(t, h)}).ID) // forwards to the node
+	h.wait(h.start(RelayList, h.server, Options{}).ID)
+	if n := h.runner.RelaysInto(h.server.ID); n != 1 {
+		t.Fatalf("relays into the node: %d", n)
+	}
+	before, _ := h.list.Get(h.server.ID)
+
+	final, steps := h.wait(h.start(DD, h.server, Options{DD: ddOptions()}).ID)
+	if final.State != "executed" || final.Outcome.DD == nil || *final.Outcome.DD != (DDOutcome{Port: 2222, Login: "password"}) {
+		t.Fatalf("dd %+v %+v", final, final.Outcome)
+	}
+	if len(steps) != 2 || steps[0] != int(ddStepPrepare) || steps[1] != int(ddStepReboot) {
+		t.Fatalf("steps %v", steps)
+	}
+	if !strings.Contains(final.Outcome.Message, "东京节点.json 已经失效") || !strings.Contains(final.Outcome.NextStep, "重新读取指纹") || !strings.Contains(final.Outcome.NextStep, "请自己记好") {
+		t.Fatalf("outcome %+v", final.Outcome)
+	}
+	prepare := ""
+	for _, s := range h.fake.scripts {
+		if strings.Contains(s, "MSBOOST_PREPARED=1") {
+			prepare = s
+		}
+	}
+	if !strings.Contains(prepare, "new_port=$(printf '%s' '"+b64("2222")+"' | base64 -d)") || !strings.Contains(prepare, "new_password=$(printf '%s' '"+b64("new-root-pass-1")+"' | base64 -d)") {
+		t.Fatal("the reinstall was not prepared with the new port and password")
+	}
+	sv, _ := h.list.Get(h.server.ID)
+	if sv.Port != 2222 || sv.AuthMethod != "password" || sv.Fingerprint != before.Fingerprint || sv.TrustedAt != before.TrustedAt {
+		t.Fatalf("server after dd %+v", sv)
+	}
+	if sv.ConfigFile != "" || sv.ConfigDir != "" || sv.Node == nil || sv.Node.Installed || sv.Node.OS != "" || sv.Relays == nil || sv.Relays.Count != 0 {
+		t.Fatalf("old system remembered: %+v node %+v relays %+v", sv, sv.Node, sv.Relays)
+	}
+	if labels := h.runner.RelayLabels(h.server.ID); len(labels) != 0 {
+		t.Fatalf("labels %+v", labels)
+	}
+	if need, _ := h.runner.SecretNeeded(h.server.ID, RelayManage); need != "password" {
+		t.Fatal("the relay session outlived the reinstall")
+	}
+	records := h.runner.Records()
+	if len(records) == 0 || records[0].Kind != DD || records[0].State != "executed" {
+		t.Fatalf("records %+v", records)
+	}
+	event, _ := json.Marshal(final)
+	if strings.Contains(string(event), "new-root-pass-1") {
+		t.Fatal("the event holds the new password")
+	}
+	for _, path := range []string{h.layout.Tasks, h.layout.Servers} {
+		if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "new-root-pass-1") {
+			t.Fatalf("%s holds the new password", path)
+		}
+	}
+	logs := h.readLogs()
+	if strings.Contains(logs, "new-root-pass-1") || !strings.Contains(logs, "DD 重装已提交：东京节点") {
+		t.Fatalf("log:\n%s", logs)
+	}
+}
+
+// A key login can keep the key (only its public half reaches the new system)
+// or switch to a password, which the server list then uses.
+func TestDDWithKeyLogin(t *testing.T) {
+	h := newHarness(t)
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	block, _ := ssh.MarshalPrivateKey(key, "")
+	h.runner.readKey = func(string) ([]byte, error) { return pem.EncodeToMemory(block), nil }
+	keyed := func() servers.Server {
+		sv, err := h.list.Update(h.server.ID, func(v *servers.Server) error {
+			v.AuthMethod, v.KeyPath = "key", filepath.Join(t.TempDir(), "id_ed25519")
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sv
+	}
+	sv := keyed()
+	ev, err := h.runner.Start(DD, sv.ID, Secret{}, Options{DD: &executor.DDOptions{ConfirmErase: true, PortMode: "keep", PasswordMode: "keep", LoginMode: "key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final, _ := h.wait(ev.ID); final.State != "executed" || *final.Outcome.DD != (DDOutcome{Port: 22, Login: "key"}) {
+		t.Fatalf("keep key %+v", final.Outcome)
+	}
+	if after, _ := h.list.Get(sv.ID); after.AuthMethod != "key" || after.KeyPath != sv.KeyPath || after.Port != 22 {
+		t.Fatalf("server after keeping the key %+v", after)
+	}
+
+	sv = keyed()
+	ev, err = h.runner.Start(DD, sv.ID, Secret{}, Options{DD: &executor.DDOptions{ConfirmErase: true, PortMode: "keep", PasswordMode: "new", NewPassword: "new-root-pass-1", LoginMode: "password"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final, _ := h.wait(ev.ID); final.State != "executed" || final.Outcome.DD.Login != "password" {
+		t.Fatalf("switch to password %+v", final.Outcome)
+	}
+	if after, _ := h.list.Get(sv.ID); after.AuthMethod != "password" || after.KeyPath != "" {
+		t.Fatalf("server after switching to a password %+v", after)
+	}
+}
+
+// Unless the reinstall is known to be submitted, the server list stays.
+func TestDDNotSubmittedChangesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.wait(h.start(Deploy, h.server, Options{}).ID)
+	before, _ := h.list.Get(h.server.ID)
+
+	h.fake.ddUnknown = true
+	final, _ := h.wait(h.start(DD, h.server, Options{DD: ddOptions()}).ID)
+	if final.State != "unknown" || final.Outcome.DD == nil || final.Outcome.DD.Port != 2222 || !strings.Contains(final.Outcome.NextStep, "2222") {
+		t.Fatalf("unknown %+v %+v", final, final.Outcome)
+	}
+	h.fake.ddUnknown = false
+	h.fake.fail = executor.PublicDiagnostic("ssh_auth", "")
+	if final, _ = h.wait(h.start(DD, h.server, Options{DD: ddOptions()}).ID); final.State != "failed" || final.Outcome.ErrorCode != "ssh_auth" {
+		t.Fatalf("failed %+v %+v", final, final.Outcome)
+	}
+	after, _ := h.list.Get(h.server.ID)
+	if after.Port != before.Port || after.ConfigFile != before.ConfigFile || after.Node == nil || !after.Node.Installed {
+		t.Fatalf("server changed: %+v", after)
+	}
+	if records := h.runner.Records(); records[0].State != "failed" || records[1].State != "unknown" {
+		t.Fatalf("records %+v", records)
+	}
+}
+
+// Cancelling while the reinstall is prepared disconnects; once the reboot is
+// being submitted, cancelling is refused, and the result stays executed.
+func TestDDCancel(t *testing.T) {
+	h := newHarness(t)
+	h.fake.block = true
+	ev := h.start(DD, h.server, Options{DD: ddOptions()})
+	h.runner.Cancel(ev.ID)
+	final, _ := h.wait(ev.ID)
+	if final.State != "cancelled" || !strings.Contains(final.Outcome.NextStep, "不要直接重复提交 DD") {
+		t.Fatalf("cancelled %+v %+v", final, final.Outcome)
+	}
+	if sv, _ := h.list.Get(h.server.ID); sv.Port != 22 {
+		t.Fatal("a cancelled DD moved the server")
+	}
+
+	h.fake.block = false
+	h.fake.ddReboot = make(chan struct{})
+	ev = h.start(DD, h.server, Options{DD: ddOptions()})
+	for e := range h.events {
+		if e.ID == ev.ID && e.Step == int(ddStepReboot) {
+			break
+		}
+	}
+	h.runner.Cancel(ev.ID)
+	close(h.fake.ddReboot)
+	if final, _ = h.wait(ev.ID); final.State != "executed" {
+		t.Fatalf("cancel during the reboot: %+v %+v", final, final.Outcome)
+	}
+}
+
+func TestDDRejectsBadOptions(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.list.Add(servers.Server{Name: "同一台", Host: h.server.Host, Port: 2222, AuthMethod: "password", Fingerprint: h.server.Fingerprint}); err != nil {
+		t.Fatal(err)
+	}
+	for name, dd := range map[string]*executor.DDOptions{
+		"no options":     nil,
+		"not confirmed":  {PortMode: "keep", PasswordMode: "keep"},
+		"bad port":       {ConfirmErase: true, PortMode: "new", NewPort: 70000, PasswordMode: "keep"},
+		"short password": {ConfirmErase: true, PortMode: "keep", PasswordMode: "new", NewPassword: "1234567"},
+		"key mode":       {ConfirmErase: true, PortMode: "keep", PasswordMode: "keep", LoginMode: "key"},
+		"port taken":     {ConfirmErase: true, PortMode: "new", NewPort: 2222, PasswordMode: "keep"},
+	} {
+		if _, err := h.runner.Start(DD, h.server.ID, Secret{Password: sshPassword}, Options{DD: dd}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if len(h.fake.scripts) != 0 {
+		t.Fatal("a rejected DD connected to the server")
+	}
+	// The current port, asked as a new one, is kept.
+	final, _ := h.wait(h.start(DD, h.server, Options{DD: &executor.DDOptions{ConfirmErase: true, PortMode: "new", NewPort: 22, PasswordMode: "keep"}}).ID)
+	if final.State != "executed" || final.Outcome.DD.Port != 22 {
+		t.Fatalf("same port %+v", final.Outcome)
 	}
 }

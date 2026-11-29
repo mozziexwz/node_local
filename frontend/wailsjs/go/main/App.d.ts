@@ -41,6 +41,8 @@ export function ProbeHost(arg1:string,arg2:number):Promise<main.ProbeDTO>;
 
 export function Records():Promise<Array<tasks.Record>>;
 
+export function RelaysInto(arg1:string):Promise<number>;
+
 export function RemoveServer(arg1:string):Promise<void>;
 
 export function ReplaceFingerprint(arg1:string,arg2:string,arg3:string):Promise<main.ServerDTO>;

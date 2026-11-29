@@ -97,6 +97,10 @@ func aboutInfo() AboutDTO {
 				License: "BSD-3-Clause", URL: "https://pkg.go.dev/golang.org/x/crypto"},
 			{Name: "React", Version: "19", Copyright: "Copyright (c) Meta Platforms, Inc. and affiliates.",
 				License: "MIT", URL: "https://react.dev"},
+			// Embedded and sent to the server for a DD; its internal resource
+			// addresses are pinned to the same upstream commit.
+			{Name: "reinstall（DD 重装脚本）", Version: installers.ReinstallCommit() + "（固定上游提交，已修改资源地址）", Copyright: "bin456789 及贡献者",
+				License: "GPL-3.0", URL: "https://github.com/bin456789/reinstall"},
 		},
 		// Downloaded by the server from their GitHub releases during a deploy
 		// or relay setup; this program does not contain them.

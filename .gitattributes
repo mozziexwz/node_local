@@ -7,3 +7,4 @@
 
 # 同步自网站仓库的安装脚本保持原始字节（sha256 记录在 UPSTREAM.json）
 /installers/node/** -text
+/installers/reinstall/** -text

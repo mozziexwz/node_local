@@ -47,6 +47,8 @@ const (
 	RelayManage           Kind = "relay-manage"            // pause, resume, restart, limit or delete relays
 	RelayUninstallPreview Kind = "relay-uninstall-preview" // list what removing every relay removes
 	RelayUninstall        Kind = "relay-uninstall"         // remove every relay
+
+	DD Kind = "dd" // reinstall the server as Debian 12, erasing everything on it
 )
 
 var kindLabels = map[Kind]string{
@@ -54,7 +56,15 @@ var kindLabels = map[Kind]string{
 	UninstallPreview: "读取卸载清单", Uninstall: "卸载节点",
 	Relay: "新建自备中转", Forward: "帮朋友建中转", RelayList: "读取中转列表", RelayManage: "管理中转",
 	RelayUninstallPreview: "读取中转卸载清单", RelayUninstall: "卸载全部中转",
+	DD: "DD 重装",
 }
+
+// A DD's two steps, as Event.Step: preparing the reinstall (nothing is
+// final yet), then submitting the reboot that starts it.
+const (
+	ddStepPrepare executor.Step = 1
+	ddStepReboot  executor.Step = 2
+)
 
 // Label is the operation's name in Chinese.
 func (k Kind) Label() string { return kindLabels[k] }
@@ -77,7 +87,7 @@ func (k Kind) timeout() time.Duration {
 	switch k {
 	case Deploy, Upgrade:
 		return 45 * time.Minute
-	case Relay, Forward:
+	case Relay, Forward, DD:
 		return 20 * time.Minute
 	case Uninstall, UninstallPreview, RelayUninstall, RelayUninstallPreview:
 		return 5 * time.Minute
@@ -104,16 +114,20 @@ type Options struct {
 	UDP         bool     // Forward: the friend's node also serves UDP
 	Action      string   // RelayManage: pause, resume, restart, rate or delete
 	Items       []string // RelayManage: managed relay IDs
+	DD          *executor.DDOptions
 }
 
 // Event tells the window about a task. Step is an executor.Step while a
-// deploy or upgrade runs.
+// deploy or upgrade runs, and ddStepPrepare or ddStepReboot while a DD runs.
 type Event struct {
-	ID       string   `json:"id"`
-	ServerID string   `json:"serverId"`
-	FrontID  string   `json:"frontId,omitempty"` // the front server a relay also uses
-	Kind     Kind     `json:"kind"`
-	State    string   `json:"state"` // running, succeeded, failed or cancelled
+	ID       string `json:"id"`
+	ServerID string `json:"serverId"`
+	FrontID  string `json:"frontId,omitempty"` // the front server a relay also uses
+	Kind     Kind   `json:"kind"`
+	// running, succeeded, failed or cancelled; a DD also ends executed (the
+	// reinstall was submitted, which is not the same as installed) or
+	// unknown (whether it was submitted is not known).
+	State    string   `json:"state"`
 	Step     int      `json:"step"`
 	Started  int64    `json:"started"`
 	Finished int64    `json:"finished,omitempty"`
@@ -136,6 +150,14 @@ type Outcome struct {
 	Share      string                       `json:"share,omitempty"` // the text a friend pastes
 	Relays     []RelayRow                   `json:"relays,omitempty"`
 	Managed    []executor.RelayManageResult `json:"managed,omitempty"`
+	DD         *DDOutcome                   `json:"dd,omitempty"` // how a reinstalled server is reached
+}
+
+// DDOutcome is how the server is reached once the reinstall is done. It
+// never holds a password.
+type DDOutcome struct {
+	Port  int    `json:"port"`
+	Login string `json:"login"` // password or key
 }
 
 // RelayRow is one managed relay on a server, with what this program knows
@@ -364,7 +386,7 @@ func (r *Runner) connection(sv servers.Server, secret Secret) (executor.SSH, err
 // ConfirmUninstall.
 func (r *Runner) Start(kind Kind, serverID string, secret Secret, opts Options) (Event, error) {
 	switch kind {
-	case Deploy, Upgrade, Fetch, Status, UninstallPreview, Relay, Forward, RelayList, RelayManage, RelayUninstallPreview:
+	case Deploy, Upgrade, Fetch, Status, UninstallPreview, Relay, Forward, RelayList, RelayManage, RelayUninstallPreview, DD:
 	default:
 		return Event{}, errors.New("不支持的操作")
 	}
@@ -390,7 +412,7 @@ func (r *Runner) Start(kind Kind, serverID string, secret Secret, opts Options) 
 	return r.launch(p)
 }
 
-// prepare checks a relay task's options before anything connects.
+// prepare checks a task's options before anything connects.
 func (r *Runner) prepare(p *plan) error {
 	opts := p.opts
 	if len([]rune(opts.Remark)) > 60 || strings.ContainsAny(opts.Remark, "\x00\r\n") {
@@ -446,8 +468,59 @@ func (r *Runner) prepare(p *plan) error {
 		if err := executor.ValidateRequest(executor.Request{Kind: "relay-manage", SSH: p.conn, Manage: m}); err != nil {
 			return err
 		}
+	case DD:
+		return r.prepareDD(p)
 	}
 	return nil
+}
+
+// minDDPassword is the shortest new root password a DD sets. The engine only
+// refuses an empty one; this program keeps no password, so one mistyped or
+// too easy to guess is costly.
+const minDDPassword = 8
+
+// prepareDD checks a reinstall with the engine's own rules, and that the
+// server can still be saved on its new port afterwards.
+func (r *Runner) prepareDD(p *plan) error {
+	if p.opts.DD == nil {
+		return errors.New("缺少 DD 重装参数")
+	}
+	dd := *p.opts.DD
+	if dd.PortMode == "new" && dd.NewPort == p.server.Port {
+		dd.PortMode, dd.NewPort = "keep", 0
+	}
+	if err := executor.ValidateRequest(executor.Request{Kind: "dd", SSH: p.conn, DD: &dd}); err != nil {
+		return err
+	}
+	if dd.PasswordMode == "new" && len([]rune(dd.NewPassword)) < minDDPassword {
+		return fmt.Errorf("新的 root 密码至少 %d 位", minDDPassword)
+	}
+	if dd.PortMode == "new" {
+		address := net.JoinHostPort(p.server.Host, strconv.Itoa(dd.NewPort))
+		for _, other := range r.servers.List() {
+			if other.ID != p.server.ID && other.Address() == address {
+				return fmt.Errorf("列表里已经有 %s（%s），重装后无法改用这个端口。请换一个端口，或先从列表删除那条记录", address, other.Label())
+			}
+		}
+	}
+	p.opts.DD = &dd
+	return nil
+}
+
+// RelaysInto counts the relays this program built on other servers that
+// forward to this server. A DD leaves them without a target.
+func (r *Runner) RelaysInto(serverID string) int {
+	sv, ok := r.servers.Get(serverID)
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, l := range r.relays.All() {
+		if host, _, err := net.SplitHostPort(l.Target); err == nil && l.ServerID != serverID && sameHost(host, sv.Host) {
+			n++
+		}
+	}
+	return n
 }
 
 // sameHost reports whether two addresses name the same machine.
@@ -507,12 +580,14 @@ func (r *Runner) sweepLocked() {
 }
 
 // Cancel disconnects a running task. What already runs on the server may
-// carry on there.
+// carry on there. A DD that is submitting its reboot is not cancelled: the
+// step ends within 90 seconds by itself, and disconnecting would only lose
+// the evidence of whether the reinstall started.
 func (r *Runner) Cancel(taskID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, j := range r.running {
-		if j.event.ID == taskID {
+		if j.event.ID == taskID && !(j.event.Kind == DD && j.event.Step >= int(ddStepReboot)) {
 			j.cancelled.Store(true)
 			j.cancel()
 		}
@@ -602,7 +677,11 @@ func (r *Runner) launch(p *plan) (Event, error) {
 
 func (r *Runner) run(ctx context.Context, j *job, p *plan) {
 	defer j.cancel()
-	for _, s := range []string{p.secret.Password, p.secret.Passphrase, p.opts.FrontSecret.Password, p.opts.FrontSecret.Passphrase} {
+	secrets := []string{p.secret.Password, p.secret.Passphrase, p.opts.FrontSecret.Password, p.opts.FrontSecret.Passphrase}
+	if p.opts.DD != nil {
+		secrets = append(secrets, p.opts.DD.NewPassword)
+	}
+	for _, s := range secrets {
 		if s != "" {
 			r.log.AddSecret(s)
 			defer r.log.RemoveSecret(s)
@@ -649,11 +728,29 @@ func (r *Runner) run(ctx context.Context, j *job, p *plan) {
 		task.Request = executor.Request{Kind: "cleanup", SSH: p.conn, Cleanup: &executor.CleanupOptions{Scope: "msboost", PreviewID: p.confirm.previewID, Digest: p.confirm.digest, Confirm: true}}
 		state, out = r.finishUninstall(sv, e.Execute(ctx, task))
 	case Relay:
+		task.GostReport = true
 		task.Request = executor.Request{Kind: "relay", SSH: p.conn, ClientConfig: p.config, Front: p.frontConn, Remark: p.opts.Remark, RateMbps: p.opts.RateMbps}
-		state, out = r.finishRelay(p, task.ID, e.Execute(ctx, task), settings)
+		res := e.Execute(ctx, task)
+		r.logGostDownload(res.GostDownload)
+		state, out = r.finishRelay(p, task.ID, res, settings)
 	case Forward:
+		task.GostReport = true
 		task.Request = executor.Request{SSH: p.conn, RateMbps: p.opts.RateMbps}
-		state, out = r.finishForward(p, task.ID, e.ForwardRelay(ctx, task, p.target, p.port, p.opts.UDP))
+		res := e.ForwardRelay(ctx, task, p.target, p.port, p.opts.UDP)
+		r.logGostDownload(res.GostDownload)
+		state, out = r.finishForward(p, task.ID, res)
+	case DD:
+		task.Script = installers.ReinstallScript()
+		task.Request = executor.Request{Kind: "dd", SSH: p.conn, DD: p.opts.DD}
+		ddCtx := executor.WithProgress(ctx, func(phase string) {
+			switch phase {
+			case "prepare":
+				progress(ddStepPrepare)
+			case "reboot":
+				progress(ddStepReboot)
+			}
+		})
+		state, out = r.finishDD(p, e.Execute(ddCtx, task))
 	case RelayList:
 		task.Request = executor.Request{Kind: "relay-inventory", SSH: p.conn}
 		state, out = r.finishList(sv, e.Execute(ctx, task))
@@ -671,13 +768,24 @@ func (r *Runner) run(ctx context.Context, j *job, p *plan) {
 		task.Request = executor.Request{Kind: "cleanup", SSH: p.conn, Cleanup: &executor.CleanupOptions{Scope: "relay", PreviewID: p.confirm.previewID, Digest: p.confirm.digest, Confirm: true}}
 		state, out = r.finishRelayUninstall(sv, e.Execute(ctx, task))
 	}
-	if state != "succeeded" && j.cancelled.Load() {
+	// Only a failure becomes "cancelled": a DD that ended executed or unknown
+	// keeps saying so, since the reinstall may have started.
+	if state == "failed" && j.cancelled.Load() {
 		state = "cancelled"
 		out.ErrorCode, out.Phase = "", ""
 		out.Message = "已取消：这台电脑断开了连接"
 		out.NextStep = "服务器上的操作可能还在继续。稍后用「刷新状态」或「取回配置」确认，不要马上重复部署。"
+		if kind == DD {
+			out.NextStep = "服务器上的重装准备可能还在继续，下次重启时仍可能开始重装。请先在 VPS 服务商控制台核实，不要直接重复提交 DD。"
+		}
 	}
 	localize(&out, settings)
+	if kind == DD && state == "failed" {
+		switch out.ErrorCode {
+		case "task_timeout", "executor_offline":
+			out.NextStep = "服务器上的重装准备可能还在继续，下次重启时仍可能开始重装。请先在 VPS 服务商控制台核实，再决定是否重试。"
+		}
+	}
 
 	r.mu.Lock()
 	j.event.State, j.event.Finished, j.event.Outcome = state, r.now().UnixMilli(), &out
@@ -715,13 +823,39 @@ func (r *Runner) run(ctx context.Context, j *job, p *plan) {
 	}
 	r.mu.Unlock()
 	if kind.recorded() {
-		if state == "succeeded" {
+		switch state {
+		case "succeeded":
 			r.log.Printf(logx.Task, "%s完成：%s", kind.Label(), sv.Label())
-		} else {
+		case "executed":
+			r.log.Printf(logx.Task, "%s已提交：%s，新系统约 15 分钟后可用", kind.Label(), sv.Label())
+		case "unknown":
+			r.log.Printf(logx.Task, "%s提交结果待核实：%s", kind.Label(), sv.Label())
+		default:
 			r.log.Printf(logx.Task, "%s未完成：%s，%s", kind.Label(), sv.Label(), out.Message)
 		}
 	}
 	r.emit(ev)
+}
+
+// logGostDownload notes where a relay got GOST from and what it tried, for
+// troubleshooting. The report holds no address, password or configuration.
+func (r *Runner) logGostDownload(d *executor.GostDownloadReport) {
+	if d == nil {
+		return
+	}
+	source := d.Source
+	if source == "" {
+		source = "未获得"
+	}
+	line := fmt.Sprintf("中转下载来源：%s（%d ms）", source, d.DurationMs)
+	if len(d.Attempts) > 0 {
+		tried := make([]string, 0, len(d.Attempts))
+		for _, a := range d.Attempts {
+			tried = append(tried, a.Source+" "+a.Result)
+		}
+		line += "，尝试：" + strings.Join(tried, " → ")
+	}
+	r.log.Printf(logx.Task, "%s", line)
 }
 
 // recordOutcome drops the bulky lists a record does not need.
@@ -829,6 +963,66 @@ func (r *Runner) finishUninstall(sv servers.Server, res executor.Result) (string
 	r.updateServer(sv.ID, func(v *servers.Server) { v.ConfigFile, v.ConfigDir, v.Node = "", "", node })
 	out.Node = node
 	return "succeeded", out
+}
+
+// finishDD records a reinstall. Once it is submitted, the server is reached
+// on its new SSH port and login, and nothing the old system ran is left: no
+// node, relays or configuration. The host key changes with the new system;
+// it stays as it was until the user checks and trusts the new one. A result
+// that is not known to be submitted changes nothing here.
+func (r *Runner) finishDD(p *plan, res executor.Result) (string, Outcome) {
+	dd, sv := p.opts.DD, p.server
+	expected := &DDOutcome{Port: sv.Port, Login: "password"}
+	if dd.PortMode == "new" {
+		expected.Port = dd.NewPort
+	}
+	if p.conn.UsesKey() && dd.LoginMode == "key" {
+		expected.Login = "key"
+	}
+	login := map[string]string{"password": "密码登录", "key": "私钥登录"}[expected.Login]
+	switch res.State {
+	case "executed":
+	case "unknown":
+		return "unknown", Outcome{Phase: res.Phase, DD: expected,
+			Message:  "DD 提交结果待核实：重装准备已完成，但没能确认重启指令已提交并断线",
+			NextStep: fmt.Sprintf("请先在 VPS 服务商控制台核实是否已开始重装，不要直接重复提交 DD。确认已重装的话，在服务器详情里点「编辑」，把 SSH 端口改为 %d、登录方式改为%s，再重新读取指纹。", expected.Port, login)}
+	default:
+		return "failed", failure(res)
+	}
+	out := Outcome{Phase: res.Phase, DD: expected, Message: "已提交 DD 重装，服务器正在重装为 Debian 12。这只表示重装已经开始，不表示已经装好"}
+	if sv.ConfigFile != "" {
+		out.Message += "。" + sv.ConfigFile + " 已经失效，可以在启动器里删除"
+	}
+	out.NextStep = "请等待 15 分钟以上，再在服务器详情里点「重新读取指纹…」，核对并信任新系统的指纹，然后部署节点。"
+	if dd.PasswordMode == "new" {
+		out.NextStep += "新的 root 密码本程序不保存，请自己记好。"
+	}
+	r.ForgetRelays(sv.ID)
+	now := r.now().UnixMilli()
+	change := func(port bool) error {
+		_, err := r.servers.Update(sv.ID, func(v *servers.Server) error {
+			if port {
+				v.Port = expected.Port
+			}
+			if expected.Login == "password" && v.AuthMethod == "key" {
+				v.AuthMethod, v.KeyPath = "password", ""
+			}
+			v.Node, v.Relays = &servers.NodeState{CheckedAt: now}, &servers.RelaySummary{CheckedAt: now}
+			v.ConfigFile, v.ConfigDir = "", ""
+			return nil
+		})
+		return err
+	}
+	if err := change(true); err != nil {
+		r.log.Printf(logx.Task, "无法更新服务器记录：%v", err)
+		if expected.Port != sv.Port {
+			if err := change(false); err != nil {
+				r.log.Printf(logx.Task, "无法更新服务器记录：%v", err)
+			}
+		}
+		out.NextStep = fmt.Sprintf("本机的服务器记录没能更新（%v）。请在服务器详情里点「编辑」，把 SSH 端口改为 %d、登录方式改为%s；等待 15 分钟以上，再重新读取指纹并部署节点。", err, expected.Port, login)
+	}
+	return "executed", out
 }
 
 // finishRelay saves the configuration with the relay's entry and records

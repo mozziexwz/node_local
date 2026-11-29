@@ -13,7 +13,7 @@
 | 事项 | 决定 |
 |---|---|
 | 形态 | 独立程序 `MSBOOST-Local.exe`，在本仓库单独发布；不需要管理员。和启动器解压到同一文件夹时，部署出的配置直接进启动器的 `configs\` |
-| 首版功能 | 部署/升级节点、自备中转 + 中转管理、卸载清理。DD 放到后续版本，首版不内置 reinstall 脚本 |
+| 首版功能 | 部署/升级节点、自备中转 + 中转管理、卸载清理。DD 放到后续版本，首版不内置 reinstall 脚本（v1.3.0 起支持 DD，见 §3） |
 | SSH 密码 | 不保存。只记服务器 IP、端口、登录方式、私钥文件位置和已确认的指纹；密码和私钥口令只在内存里 |
 | 许可证 | GPL-3.0，与启动器一致 |
 | 文案 | 界面只说 MSBOOST，不出现 mieru/mihomo/GOST（只在「开源许可」里列出）；说「中转」，不说「转发」（2026-10-22） |
@@ -33,13 +33,14 @@
 | 升级/修复节点（保留配置） | 没有 | root 不带参数跑新版脚本，凭据、端口、低熵档位不变（网站 `规划/节点整改` §3）；`MSBOOST_SERVER_IP` 取原配置里的入口 IP；没部署过的服务器拒绝 |
 | 取回配置 | 没有 | 新开 SSH 读 `/root/直连.json` 并按部署的标准校验；解决部署中途断线拿不到配置 |
 | 节点状态 | 没有 | 两个服务是否运行、引擎版本、BBR 状态 |
-| 自备中转（可加前置机） | 有 | GOST 固定 URL+sha256，带宽 1–10 Mbps（默认 5），与网站一致 |
+| 自备中转（可加前置机） | 有 | GOST 固定 URL+sha256，带宽 1–10 Mbps（默认 5），与网站一致。v1.3.0 起先复用服务器上已校验的 GOST，再从 GitHub 下载，慢或失败时依次换内置加速地址，每个来源都校验 sha256；不做网站执行机的 SSH 推送，也不提供自定义加速地址 |
 | 中转服务器管理 | 有 | 列表、暂停、恢复、重启、限速、删除 |
 | 卸载清理 | 有 | 先预览（带摘要）再确认，范围 `msboost` 或 `relay` |
 | 安装进度 | 只有阶段 | 显示中文步骤：连接、检查系统、开启 BBR、保存配置由本程序判断，配置 SSH 防护由引擎的 fail2ban 步骤报告，其余取自安装脚本的进度行（`==> ` 开头）。脚本原文是英文、含组件名，还会打印带节点密码的配置，所以不显示 |
 | 朋友中转 | 中转码（需要网站） | 有中转服务器的一方只要朋友节点的 IP:端口就能建中转；有节点的一方不登录服务器，改写配置入口另存新配置。双方交换两段可读文字，都不交出 SSH 或节点密码 |
+| DD 重装 Debian 12（v1.3.0） | 有 | 与网站同一个固定提交的 reinstall 脚本，内嵌前按 manifest 校验 sha256。两步：准备（未重启，失败可重试）和提交重启；结果为「已提交」或「待核实」，都不算完成，也不提供重试。提交后本机记录改为新端口和登录方式，清掉旧节点和中转记录，指纹不自动替换；新 root 密码只在内存里，日志里打码 |
 
-不做：DD（后续版本）、中转目标校验（用启动器「网络检测」做端到端验证）、中转码、我使用的中转、捐赠权益线路、枫叶/兑换、工单、文章——这些需要网站账户、数据库或站方服务器。
+不做：中转目标校验（用启动器「网络检测」做端到端验证）、中转码、我使用的中转、捐赠权益线路、枫叶/兑换、工单、文章——这些需要网站账户、数据库或站方服务器。
 
 ## 4. 技术方案
 
@@ -51,13 +52,14 @@ Go 1.27.1 + Wails v2.16.0 + React 19，与启动器同一套工具链；Windows 
 
 - 网站的执行机代码在 `internal/` 下，别的模块不能 import；网站模块路径 `github.com/mozziexwz/node` 配 v2.x 标签也不符合 Go 的版本规则。所以复制。
 - `go run ./scripts/syncnode -tag <网站标签> [-source ..\MSBOOST.DE]` 从网站仓库的固定标签取文件（`git cat-file`，字节不变）：
-  - `internal/executor` 的源码和测试，不含 `client.go`（轮询网站）、`sftp_ownership.go`（网站备份用）、`unattended_test.go`（DD 测试，需要 reinstall 脚本）和 `node_upgrade_test.go`（检查的是网站的文案，本地版的升级和取回配置有自己的测试）。依赖只剩 x/crypto/ssh。
+  - `internal/executor` 的源码和测试，不含 `client.go`（轮询网站）和它的并行槽位测试 `slots_test.go`、`sftp_ownership.go`（网站备份用）和 `node_upgrade_test.go`（检查的是网站的文案，本地版的升级和取回配置有自己的测试）。依赖只剩 x/crypto/ssh。v1.3.0 起同步 DD 测试 `unattended_test.go`。
+  - `installers/reinstall/`（v1.3.0 起）：DD 用的 `reinstall.sh`、未改动的上游 `reinstall.upstream.sh`、`manifest.json` 和 `LICENSE`。同步时核对两个脚本的 sha256 与 manifest 的 `executionSHA256`、`sourceSHA256` 一致。
   - `installers/node/msboost.sh`，与网站同一路径，引擎测试按这个相对路径读取它。
-  - `installers/gost.json`：从网站 `deploy/install-agent.sh` 提取的 GOST 下载地址和 sha256（v2.10.0 之前取自 `deploy/agent-executor.env.example`，网站后来删掉了这个文件）。
+  - `installers/gost.json`：从网站 `deploy/install-agent.sh` 提取的 GOST 下载地址和 sha256（v2.10.0 之前取自 `deploy/agent-executor.env.example`，网站后来删掉了这个文件）。v2.14.0 起还有解压后程序的 sha256（`bin_sha256`），建中转时据此复用服务器上已有的程序。
   - 来源标签、提交号和每个文件的 sha256 写进根目录 `UPSTREAM.json`。
 - 同步来的文件不手改。本地新增放在 `internal/executor/local_*.go`，同步时不碰；它们和引擎同包，可以直接用 `marker`、`failRemote`、`ParseClientConfig` 等现成函数。
-- `installers` 包用 `go:embed` 内嵌安装脚本和 GOST 固定值，`installers.NewEngine()` 返回配好 GOST 的引擎，`installers.NodeScript()` 返回部署要用的脚本和 sha256。
-- `.gitattributes` 让 `installers/node/` 保持原始字节：Windows 检出成 CRLF 会让远端 bash 出错，sha256 也会变。
+- `installers` 包用 `go:embed` 内嵌安装脚本和 GOST 固定值，`installers.NewEngine()` 返回配好 GOST 的引擎，`installers.NodeScript()` 返回部署要用的脚本和 sha256，`installers.ReinstallScript()` 返回 DD 脚本和 manifest 记录的 sha256（不在本机现算，脚本被改过时引擎拒绝执行）。
+- `.gitattributes` 让 `installers/node/` 和 `installers/reinstall/` 保持原始字节：Windows 检出成 CRLF 会让远端 bash 出错，sha256 也会变。
 - 校验：`installers` 包的测试按 `UPSTREAM.json` 核对 sha256；CI 再用 `syncnode -check` 从网站仓库重新生成，逐字节比对。
 
 ### 4.3 应用层
@@ -140,7 +142,6 @@ Go 1.27.1 + Wails v2.16.0 + React 19，与启动器同一套工具链；Windows 
 
 ## 7. 后续版本可考虑
 
-- DD 重装 Debian 12（内置固定提交的 reinstall 脚本和 manifest 校验）。
 - 支持 sudo 的非 root 用户（引擎目前只接受 root）。
 
 ## 变更记录
@@ -155,3 +156,4 @@ Go 1.27.1 + Wails v2.16.0 + React 19，与启动器同一套工具链；Windows 
 - 2026-11-01（v1.1.0）：发布，标签 `v1.1.0`（提交 369483f）。用户用测试版 dev-cf0dd56 实测后，我核对草稿 Release 的文件并按用户的决定发布；网盘和网站设置由用户自己处理。
 - 2026-11-12（fail2ban）：同步网站 v2.12.0，部署和升级节点时配置 fail2ban 保护 SSH（PR #10）。网站的白名单是全部执行机；本地版没有执行机，只放本机所在的 /16，开了 SSH 代理时是代理出口所在的 /16。进度里的「配置 SSH 防护」由引擎的 fail2ban 步骤报告，报法和安装脚本的进度行一样。
 - 2026-11-12（v1.2.0）：发布，标签 `v1.2.0`（提交 06087ae）。用户选择不做界面实测，直接发布；我核对草稿 Release 的文件后按用户的要求公开。网盘和网站设置由用户自己处理。
+- 2026-11-29（v1.3.0 开发）：同步网站 v2.14.0。建中转复用服务器上已有的 GOST，GitHub 慢时自动换内置加速地址，下载来源写进本机日志；不做网站执行机的 SSH 推送，按用户决定也不做自定义加速地址。DD 重装 Debian 12 从「后续版本」移入功能（§3）：按用户确认，提交成功后自动把本机记录改成新端口和登录方式并清掉旧节点和中转记录，指纹由用户在 15 分钟后手动重新读取；提交重启这一步不能取消。设计见 [docs/v1.3.0](v1.3.0/README.md)。

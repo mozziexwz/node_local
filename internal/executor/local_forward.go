@@ -49,8 +49,12 @@ func (e *Engine) ForwardRelay(ctx context.Context, job Job, target string, targe
 			udp, why = false, udpTargetReasons[verdict]
 		}
 	}
-	port, udp, bbr, err := e.installRelay(ctx, s, host, targetPort, job.ID+"r", RelayRateBytes(rate), nil, rate, udp)
+	// The job carries how GOST is fetched: no SSH push (the engine has no
+	// GostCache), the built-in acceleration prefixes, and whether to report
+	// the source (job.GostReport).
+	port, udp, bbr, gost, err := e.installRelay(ctx, job, s, host, targetPort, job.ID+"r", RelayRateBytes(rate), nil, rate, udp)
 	r.Health = &Health{BBR: bbr}
+	r.GostDownload = gost
 	if err != nil {
 		return failRemote(r, "relay", nil, err)
 	}

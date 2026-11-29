@@ -1,5 +1,5 @@
 import {ReactNode, useEffect, useState} from 'react'
-import {api, errorText, itemKind, keyType, kindLabels, Probe, RelayRow, SecretKind, Server, TaskEvent, TaskKind} from '../api'
+import {api, DDOptions, errorText, itemKind, keyType, kindLabels, minDDPassword, Probe, RelayRow, SecretKind, Server, TaskEvent, TaskKind} from '../api'
 import {Banner, Dialog, Spinner} from '../components'
 
 // ServerDialog adds a server (reading and trusting its host key) or edits
@@ -199,6 +199,126 @@ export function FingerprintDialog(props: {server: Server, onClose: () => void, o
             {probe && !same && (
                 <Banner kind="warn">指纹变化通常是因为重装了系统或换了机器。如果你没有做过这些事，可能有人在冒充这台服务器，请不要替换，先在服务商控制台核实。</Banner>
             )}
+            {error && <Banner kind="error">{error}</Banner>}
+        </Dialog>
+    )
+}
+
+// DDDialog collects a reinstall's options and the current login in one go,
+// and starts it once the user confirms the erase. inbound is how many relays
+// on other servers forward to this one.
+export function DDDialog(props: {server: Server, need: SecretKind, inbound: number, onClose: () => void}) {
+    const {server, need, inbound} = props
+    const keyLogin = server.authMethod === 'key'
+    const [portMode, setPortMode] = useState<'keep' | 'new'>('keep')
+    const [newPort, setNewPort] = useState('')
+    // Password login: keep or replace the root password. Key login: keep the
+    // key, or switch to a root password (the script cannot set both).
+    const [passwordMode, setPasswordMode] = useState<'keep' | 'new'>('keep')
+    const [loginMode, setLoginMode] = useState<'key' | 'password'>('key')
+    const [password, setPassword] = useState('')
+    const [again, setAgain] = useState('')
+    const [secret, setSecret] = useState('')
+    const [show, setShow] = useState(false)
+    const [ack, setAck] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+
+    const port = Number(newPort)
+    const portOK = portMode === 'keep' || (Number.isInteger(port) && port >= 1 && port <= 65535)
+    const changesPort = portMode === 'new' && portOK && port !== server.port
+    const newPassword = keyLogin ? loginMode === 'password' : passwordMode === 'new'
+    const passwordProblem = !newPassword ? ''
+        : [...password].length < minDDPassword ? `新的 root 密码至少 ${minDDPassword} 位`
+            : /[\r\n]/.test(password) ? '新的 root 密码不能换行'
+                : password !== again ? '两次输入的新密码不一样' : ''
+    const ready = ack && portOK && passwordProblem === '' && (need === '' || secret !== '')
+    const what = need === 'password' ? '当前密码' : '私钥口令'
+    const old = !!server.node?.installed || (server.relays?.count ?? 0) > 0
+
+    const submit = async () => {
+        if (!ready || busy) return
+        setBusy(true)
+        setError('')
+        const dd: DDOptions = {
+            confirmErase: true,
+            portMode: changesPort ? 'new' : 'keep',
+            newPort: changesPort ? port : undefined,
+            passwordMode: newPassword ? 'new' : 'keep',
+            newPassword: newPassword ? password : undefined,
+            loginMode: keyLogin ? loginMode : undefined,
+        }
+        try {
+            await api.startTask('dd', server.id, need === 'password' ? secret : '', need === 'passphrase' ? secret : '', {dd})
+            props.onClose()
+        } catch (e) {
+            setError(errorText(e))
+            setBusy(false)
+        }
+    }
+
+    const field = (value: string, set: (v: string) => void, label: string, autoFocus = false) => (
+        <input type={show ? 'text' : 'password'} value={value} aria-label={label} autoFocus={autoFocus}
+               onChange={e => set(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()}/>
+    )
+
+    return (
+        <Dialog title={`DD 重装 · ${server.label}`} width={520} busy={busy} onClose={props.onClose} actions={<>
+            <button className="left" onClick={() => setShow(!show)}>{show ? '隐藏' : '显示'}输入</button>
+            <button onClick={props.onClose} disabled={busy}>取消</button>
+            <button className="danger" onClick={submit} disabled={busy || !ready}>{busy && <Spinner/>}确认开始 DD</button>
+        </>}>
+            <div className="form-grid dd">
+                <label>目标系统</label>
+                <div className="with"><b>Debian 12</b><span className="hint">固定版本，重装后可以直接部署节点</span></div>
+                <label>SSH 端口</label>
+                <div className="with">
+                    <span className="segmented">
+                        <button className={portMode === 'keep' ? 'on' : ''} onClick={() => setPortMode('keep')}>保持 {server.port}</button>
+                        <button className={portMode === 'new' ? 'on' : ''} onClick={() => setPortMode('new')}>改用新端口</button>
+                    </span>
+                    {portMode === 'new' && <input value={newPort} style={{width: 80}} inputMode="numeric" placeholder="1–65535" aria-label="新的 SSH 端口"
+                                                  onChange={e => setNewPort(e.target.value.replace(/\D/g, ''))}/>}
+                </div>
+                <label>重装后登录</label>
+                {keyLogin ? (
+                    <div className="with">
+                        <span className="segmented">
+                            <button className={loginMode === 'key' ? 'on' : ''} onClick={() => setLoginMode('key')}>继续用当前私钥</button>
+                            <button className={loginMode === 'password' ? 'on' : ''} onClick={() => setLoginMode('password')}>改用密码登录</button>
+                        </span>
+                        <span className="hint">{loginMode === 'key' ? '只写入公钥，不设 root 密码' : '新系统不再接受这把私钥'}</span>
+                    </div>
+                ) : (
+                    <div className="with">
+                        <span className="segmented">
+                            <button className={passwordMode === 'keep' ? 'on' : ''} onClick={() => setPasswordMode('keep')}>保持当前 root 密码</button>
+                            <button className={passwordMode === 'new' ? 'on' : ''} onClick={() => setPasswordMode('new')}>设置新 root 密码</button>
+                        </span>
+                    </div>
+                )}
+                {newPassword && <>
+                    <label>新 root 密码</label>
+                    {field(password, setPassword, '新的 root 密码')}
+                    <label>再输一次</label>
+                    {field(again, setAgain, '再输一次新的 root 密码')}
+                </>}
+                {need !== '' && <>
+                    <label>{what}</label>
+                    {field(secret, setSecret, what, true)}
+                </>}
+            </div>
+            {newPassword && <p className="hint">至少 {minDDPassword} 位。本程序不保存密码，请自己记好；输错只能去服务商控制台重置。{passwordProblem && (password || again) && <span className="warn-text"> {passwordProblem}。</span>}</p>}
+            {changesPort && <Banner kind="warn">请先在服务商安全组和防火墙里放行 TCP {port}，否则重装后连不上。</Banner>}
+            <Banner kind="error">
+                DD 重装会清空服务器原有的全部系统和数据，操作前请先备份。提交后请等待 15 分钟以上，再重新读取指纹并部署 MSBOOST。
+                {old && <><br/>这台服务器上已有节点或中转，重装后旧配置和中转都会立即失效。</>}
+                {inbound > 0 && <><br/>其他服务器上有 {inbound} 条本程序建的中转指向这台服务器，也会失效。</>}
+            </Banner>
+            <label className="ack">
+                <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)}/>
+                <span>我已备份重要数据，并理解重装会清空原系统和数据</span>
+            </label>
             {error && <Banner kind="error">{error}</Banner>}
         </Dialog>
     )

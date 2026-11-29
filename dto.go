@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mozziexwz/node_local/internal/executor"
 	"github.com/mozziexwz/node_local/internal/servers"
 	"github.com/mozziexwz/node_local/internal/store"
 	"github.com/mozziexwz/node_local/internal/tasks"
@@ -78,6 +79,9 @@ type TaskOptions struct {
 	UDP             bool     `json:"udp"`
 	Action          string   `json:"action"`
 	Items           []string `json:"items"`
+	// DD: the reinstall's SSH port and login. NewPassword never leaves the
+	// task: it is masked in the log and stored nowhere.
+	DD *executor.DDOptions `json:"dd"`
 }
 
 // ConfigDTO is a node configuration in the configurations folder.

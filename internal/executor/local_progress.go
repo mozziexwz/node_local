@@ -79,7 +79,7 @@ func (e *Engine) runWithProgress(ctx context.Context, s SSH, script string, prog
 			}
 		}
 	}
-	if sr, ok := e.Remote.(StreamRemote); ok {
+	if sr, ok := e.Remote.(LineStreamRemote); ok {
 		return sr.RunStream(ctx, s, script, report)
 	}
 	out, err := e.Remote.Run(ctx, s, script)
