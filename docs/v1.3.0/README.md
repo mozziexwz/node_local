@@ -68,3 +68,27 @@
 ## 6. 发布 v1.3.0
 
 和 v1.2.0 一样：合并后等你说发布再打标签 `v1.3.0`，你用 Chrome 下载草稿 Release 检查，Windows 安全中心扫描没有报毒，「设置与关于 → 开源许可」里有 bin456789/reinstall，再公开发布。
+
+## 7. 发布记录
+
+### v1.3.0（2026-11-29）
+
+- 标签 `v1.3.0` 打在 main 的 be84143（PR #13 的合并提交）上，CI 生成草稿 Release，附三个文件：
+
+  | 文件 | 大小 | SHA-256 |
+  |---|---|---|
+  | `MSBOOST-Local-v1.3.0-win-x64.zip` | 5,555,129 字节 | `558fa0ec7316997b695f7da649a1762340219bdaf926897821315973bb46c1ac` |
+  | `MSBOOST-Local-v1.3.0-source.zip` | 605,439 字节 | `f4da3ab9fa998e291d8e5fe73709698bd83757abc654a951cc0d9074c7fda92c` |
+  | `SHA256SUMS.txt` | 197 字节 | 两个 zip 的 SHA-256 |
+
+- 发布前核对：
+  - `SHA256SUMS.txt` 与两个 zip 一致。
+  - 程序包里五个文件齐全，包内的 `MSBOOST-Local-SHA256SUMS.txt` 也对得上。
+  - `MSBOOST-Local-README.txt` 写的是 v1.3.0，CRLF 换行，带 DD 的说明。
+  - `MSBOOST-Local-THIRD_PARTY_NOTICES.txt` 列出 bin456789/reinstall（`b8eadd59`），写明修改内容和原始文件；`MSBOOST-Local-LICENSE.txt` 与仓库的 LICENSE 相同。
+  - 程序里的版本字符串是 `v1.3.0`，资源表里的产品版本是 1.3.0。Windows 自带的读取方法仍读不出版本信息，和 v1.1.0、v1.2.0 一样。
+  - 源码包与标签的内容完全一致，`reinstall.sh` 的 sha256 与 manifest 一致。
+  - 程序包和源码包里都没有测试服务器的地址。
+- 界面由用户自己查看，没有回报问题；用户选择不做 Chrome 下载和病毒扫描，按用户的要求公开。
+- 网盘和网站设置由用户自己处理，GitHub 上的发布不依赖它们。
+- Release 已公开发布，并设为最新版本：https://github.com/mozziexwz/node_local/releases/tag/v1.3.0
