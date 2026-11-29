@@ -105,6 +105,42 @@ func TestForwardRelayKeepsUDPOff(t *testing.T) {
 	}
 }
 
+// A friend's relay fetches GOST as the website's relays do without an SSH
+// push: the server's cached copy, then GitHub, then the built-in
+// acceleration prefixes, and reports the source when the job asks.
+func TestForwardRelayFetchesGostWithTheBuiltInMirrors(t *testing.T) {
+	remote := &fakeRemote{run: func(_ SSH, script string) ([]byte, error) {
+		switch {
+		case script == "uname -m\n":
+			return []byte("x86_64\n"), nil
+		case strings.Contains(script, "MSBOOST_READY=1"):
+			return []byte("MSBOOST_READY=1\n"), nil
+		}
+		return []byte("MSBOOST_GOST_ATTEMPTS=direct:slow,m1:ok\nMSBOOST_GOST_MS=760\nMSBOOST_GOST_SOURCE=mirror:1\nMSBOOST_BBR=enabled\nMSBOOST_RELAY_PORT=41877\n"), nil
+	}}
+	e := forwardEngine(remote)
+	e.GostAMD64BinSHA256 = strings.Repeat("b", 64)
+	r := e.ForwardRelay(context.Background(), Job{ID: "f1", Request: Request{SSH: localTestSSH()}, GostReport: true}, "9.9.9.9", 30512, false)
+	if r.State != "succeeded" {
+		t.Fatalf("result %+v", r)
+	}
+	install := scriptWith(remote.scripts, encodedAssignment("task_id", "f1r"))
+	for _, want := range []string{encodedAssignment("gost_bin_sha", strings.Repeat("b", 64)), encodedAssignment("gost_mirrors", strings.Join(DefaultGostMirrors, "\n")),
+		encodedAssignment("allow_fallback", "0"), encodedAssignment("use_staged", "0")} {
+		if !strings.Contains(install, want) {
+			t.Fatalf("install script lacks %q", want)
+		}
+	}
+	got := r.GostDownload
+	if got == nil || got.Source != "mirror:cdn.gh-proxy.org" || got.DurationMs != 760 || len(got.Attempts) != 2 || got.Attempts[0] != (GostAttempt{Source: "direct", Result: "slow"}) {
+		t.Fatalf("download report %+v", got)
+	}
+	// Without GostReport the result carries no report.
+	if r := forwardEngine(remote).ForwardRelay(context.Background(), Job{ID: "f2", Request: Request{SSH: localTestSSH()}}, "9.9.9.9", 30512, false); r.State != "succeeded" || r.GostDownload != nil {
+		t.Fatalf("report without GostReport: %+v", r.GostDownload)
+	}
+}
+
 func TestForwardRelayRefusesBadTargets(t *testing.T) {
 	for name, tc := range map[string]struct {
 		host string

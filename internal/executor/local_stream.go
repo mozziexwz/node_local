@@ -17,9 +17,10 @@ import (
 // Local edition: Run with live output, so the app can show the installer's
 // progress while it runs.
 
-// StreamRemote runs a script like Remote.Run and also passes each complete
-// output line to onLine as it arrives.
-type StreamRemote interface {
+// LineStreamRemote runs a script like Remote.Run and also passes each
+// complete output line to onLine as it arrives. (StreamRemote, in gost.go, is
+// the website's: it binds a reader to a command's standard input.)
+type LineStreamRemote interface {
 	RunStream(ctx context.Context, s SSH, script string, onLine func(string)) ([]byte, error)
 }
 

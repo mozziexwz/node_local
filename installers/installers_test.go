@@ -42,6 +42,30 @@ func TestSyncedFilesMatchUpstream(t *testing.T) {
 	if NodeScript().SHA256 != recorded["installers/node/msboost.sh"] {
 		t.Error("embedded installer is not the synced one")
 	}
+	if ReinstallScript().SHA256 != recorded["installers/reinstall/reinstall.sh"] {
+		t.Error("embedded reinstall script is not the synced one")
+	}
+}
+
+// The reinstall script runs only if its bytes match the digest the manifest
+// records; the unmodified upstream copy matches the source digest.
+func TestReinstallScriptMatchesItsManifest(t *testing.T) {
+	m := readReinstallManifest()
+	a := ReinstallScript()
+	sum := sha256.Sum256(a.Data)
+	if len(a.Data) == 0 || hex.EncodeToString(sum[:]) != m.ExecutionSHA256 || a.SHA256 != m.ExecutionSHA256 {
+		t.Fatal("reinstall.sh does not match executionSHA256")
+	}
+	upstream, err := os.ReadFile(filepath.Join("reinstall", "reinstall.upstream.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(upstream); hex.EncodeToString(sum[:]) != m.SourceSHA256 {
+		t.Fatal("reinstall.upstream.sh does not match sourceSHA256")
+	}
+	if m.Repository != "https://github.com/bin456789/reinstall" || !regexp.MustCompile(`^[0-9a-f]{8}$`).MatchString(ReinstallCommit()) {
+		t.Fatalf("manifest %+v", m)
+	}
 }
 
 func TestVersions(t *testing.T) {
@@ -57,5 +81,12 @@ func TestEngineHasGostPins(t *testing.T) {
 	sum := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	if !url.MatchString(e.GostAMD64URL) || !url.MatchString(e.GostARM64URL) || !sum.MatchString(e.GostAMD64SHA256) || !sum.MatchString(e.GostARM64SHA256) {
 		t.Fatalf("GOST pins missing: %+v", e)
+	}
+	// Without the binary digests a relay never reuses the server's copy.
+	if !sum.MatchString(e.GostAMD64BinSHA256) || !sum.MatchString(e.GostARM64BinSHA256) {
+		t.Fatalf("GOST binary digests missing: %+v", e)
+	}
+	if e.GostCache != nil {
+		t.Fatal("this program must not push GOST over SSH")
 	}
 }

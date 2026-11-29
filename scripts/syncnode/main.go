@@ -1,6 +1,6 @@
-// Command syncnode copies the executor engine and the node installer from a
-// tagged release of the website repository (mozziexwz/node) and records their
-// origin in UPSTREAM.json. Synced files are never edited by hand; local
+// Command syncnode copies the executor engine, the node installer and the
+// pinned reinstall script (DD) from a tagged release of the website
+// repository (mozziexwz/node) and records their origin in UPSTREAM.json. Synced files are never edited by hand; local
 // additions live in internal/executor/local_*.go, which syncing leaves alone.
 //
 // Run it from the repository root:
@@ -35,23 +35,28 @@ const (
 	installerPath = "installers/node/msboost.sh"
 	gostEnvPath   = "deploy/install-agent.sh"
 	gostJSONPath  = "installers/gost.json"
+	reinstallDir  = "installers/reinstall"
 	manifestPath  = "UPSTREAM.json"
 )
 
+// reinstallFiles are the pinned bin456789/reinstall script as the website
+// runs it, the unmodified upstream copy, their manifest and the licence.
+var reinstallFiles = []string{"LICENSE", "manifest.json", "reinstall.sh", "reinstall.upstream.sh"}
+
 // Files of the executor package the local edition does not use: the website
-// polling client, the administrator's SFTP backup helper, the DD test that
-// needs the reinstall script (DD is not part of the local edition yet), and
-// the website's upgrade and fetch test, which checks the website's wording:
-// the local edition upgrades and fetches through UpgradeWithProgress and
-// FetchConfig with its own messages (local_diagnostics.go), tested in
-// local_deploy_test.go and local_fetch_test.go.
+// polling client and its parallel-slot test, the administrator's SFTP backup
+// helper, and the website's upgrade and fetch test, which checks the
+// website's wording: the local edition upgrades and fetches through
+// UpgradeWithProgress and FetchConfig with its own messages
+// (local_diagnostics.go), tested in local_deploy_test.go and
+// local_fetch_test.go.
 var excluded = map[string]bool{
 	"client.go":              true,
 	"client_test.go":         true,
+	"slots_test.go":          true,
 	"node_upgrade_test.go":   true,
 	"sftp_ownership.go":      true,
 	"sftp_ownership_test.go": true,
-	"unattended_test.go":     true,
 }
 
 type file struct {
@@ -216,7 +221,47 @@ func collect(source, commit string) ([]synced, error) {
 		return nil, err
 	}
 	out = append(out, gost)
+	reinstall, err := reinstallScripts(source, commit)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, reinstall...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+// reinstallScripts copies installers/reinstall and checks both scripts
+// against the digests their manifest records, so a release whose manifest
+// and script disagree is never synced.
+func reinstallScripts(source, commit string) ([]synced, error) {
+	var out []synced
+	files := map[string]synced{}
+	for _, name := range reinstallFiles {
+		p := reinstallDir + "/" + name
+		f, err := blob(source, commit, p, p)
+		if err != nil {
+			return nil, err
+		}
+		files[name] = f
+		out = append(out, f)
+	}
+	var m struct {
+		Commit          string `json:"commit"`
+		SourceSHA256    string `json:"sourceSHA256"`
+		ExecutionSHA256 string `json:"executionSHA256"`
+	}
+	if err := json.Unmarshal(files["manifest.json"].data, &m); err != nil {
+		return nil, fmt.Errorf("%s/manifest.json: %w", reinstallDir, err)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(m.Commit) {
+		return nil, fmt.Errorf("%s/manifest.json: invalid commit", reinstallDir)
+	}
+	if files["reinstall.sh"].SHA256 != m.ExecutionSHA256 {
+		return nil, fmt.Errorf("%s/reinstall.sh does not match executionSHA256 in its manifest", reinstallDir)
+	}
+	if files["reinstall.upstream.sh"].SHA256 != m.SourceSHA256 {
+		return nil, fmt.Errorf("%s/reinstall.upstream.sh does not match sourceSHA256 in its manifest", reinstallDir)
+	}
 	return out, nil
 }
 
@@ -230,7 +275,9 @@ func blob(source, commit, from, to string) (synced, error) {
 
 // gostPins turns the executor's pinned GOST archives into installers/gost.json.
 // The website's agent installer writes them into the executor environment as
-// GOST_<ARCH>_URL= and GOST_<ARCH>_SHA256= lines.
+// GOST_<ARCH>_URL=, GOST_<ARCH>_SHA256= (the archive) and
+// GOST_<ARCH>_BIN_SHA256= (the extracted binary, which lets a relay reuse the
+// copy already on the server) lines.
 func gostPins(source, commit string) (synced, error) {
 	env, err := git(source, "cat-file", "blob", commit+":"+gostEnvPath)
 	if err != nil {
@@ -246,11 +293,12 @@ func gostPins(source, commit string) (synced, error) {
 	sum := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	pins := map[string]map[string]string{}
 	for _, arch := range []string{"amd64", "arm64"} {
-		u, s := values["GOST_"+strings.ToUpper(arch)+"_URL"], values["GOST_"+strings.ToUpper(arch)+"_SHA256"]
-		if !url.MatchString(u) || !strings.HasSuffix(u, "_linux_"+arch+".tar.gz") || !sum.MatchString(s) {
+		prefix := "GOST_" + strings.ToUpper(arch)
+		u, s, b := values[prefix+"_URL"], values[prefix+"_SHA256"], values[prefix+"_BIN_SHA256"]
+		if !url.MatchString(u) || !strings.HasSuffix(u, "_linux_"+arch+".tar.gz") || !sum.MatchString(s) || !sum.MatchString(b) {
 			return synced{}, fmt.Errorf("%s: missing or invalid GOST pin for %s", gostEnvPath, arch)
 		}
-		pins[arch] = map[string]string{"url": u, "sha256": s}
+		pins[arch] = map[string]string{"url": u, "sha256": s, "bin_sha256": b}
 	}
 	data, err := json.MarshalIndent(pins, "", "  ")
 	if err != nil {
