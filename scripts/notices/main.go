@@ -1,5 +1,7 @@
 // Command notices writes the third-party notices for the release zip: the
-// copyright and license texts of everything compiled into MSBOOST-Local.exe.
+// copyright and license texts of everything compiled into MSBOOST-Local.exe,
+// including the embedded bin456789/reinstall script and how it was modified
+// (GPL-3.0 section 5a).
 // Run it from the repository root after the frontend install:
 //
 //	go run ./scripts/notices -o build/release/MSBOOST-Local-THIRD_PARTY_NOTICES.txt
@@ -54,12 +56,17 @@ func main() {
 		comps = append(comps, component{name: pkg, version: version, url: "https://react.dev",
 			files: []string{filepath.Join(*nodeModules, pkg, "LICENSE")}})
 	}
+	reinstall, modified, err := reinstallScript()
+	if err != nil {
+		log.Fatal(err)
+	}
+	comps = append(comps, reinstall)
 
 	gpl, err := os.ReadFile("LICENSE")
 	if err != nil {
 		log.Fatal(err)
 	}
-	text, err := render(comps, normalize(gpl))
+	text, err := render(comps, normalize(gpl), modified)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -136,6 +143,26 @@ func licenseFiles(dir string) ([]string, error) {
 	return files, nil
 }
 
+// reinstallScript is the embedded DD script, from its manifest: the pinned
+// commit and the change made to it, which the notices must state.
+func reinstallScript() (component, string, error) {
+	dir := filepath.Join("installers", "reinstall")
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return component{}, "", err
+	}
+	var m struct{ Repository, Commit, SourceURL, Patch string }
+	if err := json.Unmarshal(raw, &m); err != nil || len(m.Commit) < 8 || m.Patch == "" {
+		return component{}, "", fmt.Errorf("%s/manifest.json: incomplete", dir)
+	}
+	c := component{name: "bin456789/reinstall (reinstall.sh)", version: m.Commit[:8], url: m.Repository,
+		files: []string{filepath.Join(dir, "LICENSE")}}
+	modified := "DD 重装使用的 reinstall.sh 来自 " + m.Repository + " 的提交 " + m.Commit + "，经 MSBOOST 修改。\n" +
+		"修改说明 / Modification: " + m.Patch + "\n" +
+		"原始文件 / Original: " + m.SourceURL + "\n"
+	return c, modified, nil
+}
+
 func goEnv(name string) (string, error) {
 	out, err := exec.Command("go", "env", name).Output()
 	return strings.TrimSpace(string(out)), err
@@ -179,7 +206,9 @@ func licenseKind(text string) string {
 	return "see text"
 }
 
-func render(comps []component, gpl string) (string, error) {
+// render writes the notices; modified states how an embedded third-party
+// file was changed.
+func render(comps []component, gpl, modified string) (string, error) {
 	type block struct {
 		names []string
 		text  string
@@ -227,6 +256,7 @@ func render(comps []component, gpl string) (string, error) {
 	sb.WriteString("It includes the third-party software listed below; their notices follow.\n")
 	sb.WriteString("The servers it sets up download mihomo and GOST from their own releases;\n")
 	sb.WriteString("neither is part of this program.\n\n")
+	sb.WriteString(modified + "\n")
 	sb.WriteString(summary.String())
 	for _, b := range blocks {
 		sb.WriteString("\n" + strings.Repeat("=", 78) + "\n")
