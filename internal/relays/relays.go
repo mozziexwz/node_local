@@ -132,6 +132,13 @@ func (s *Store) ForServer(serverID string) []Label {
 	return out
 }
 
+// All lists every label.
+func (s *Store) All() []Label {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Label(nil), s.list...)
+}
+
 func removeID(list []Label, serverID, id string) []Label {
 	out := list[:0:0]
 	for _, l := range list {

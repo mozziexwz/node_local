@@ -78,6 +78,10 @@ export function Records() {
   return window['go']['main']['App']['Records']();
 }
 
+export function RelaysInto(arg1) {
+  return window['go']['main']['App']['RelaysInto'](arg1);
+}
+
 export function RemoveServer(arg1) {
   return window['go']['main']['App']['RemoveServer'](arg1);
 }
