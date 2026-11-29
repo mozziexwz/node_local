@@ -475,6 +475,13 @@ dd .hint, .fp + .hint {
     line-height: 1.7;
 }
 
+/* What the user must still do after a DD: wait, then check the new host key. */
+.notice.warn {
+    background: var(--amber-pale);
+    color: var(--amber);
+    font-weight: 600;
+}
+
 dl.facts {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -689,6 +696,13 @@ dl.facts dd {
     grid-template-rows: repeat(6, auto);
     grid-template-columns: 1fr 1fr;
     gap: 6px 16px;
+}
+
+/* A DD's two steps, one under the other. */
+.steps.single {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-template-columns: 1fr;
 }
 
 .steps li {
@@ -1126,6 +1140,35 @@ table.list td.actions button + button {
 
 .form-grid.wide {
     grid-template-columns: 84px minmax(0, 1fr);
+}
+
+/* The DD dialog: longer labels, and hints that wrap under the choices. */
+.form-grid.dd {
+    grid-template-columns: 80px minmax(0, 1fr);
+}
+
+.form-grid.dd .with {
+    flex-wrap: wrap;
+}
+
+/* The DD dialog's erase confirmation. */
+.ack {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: var(--ink);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ack input {
+    min-height: 0;
+    width: 14px;
+    height: 14px;
+    margin: 3px 0 0;
+    padding: 0;
+    flex-shrink: 0;
+    accent-color: var(--red);
 }
 
 .share-out {

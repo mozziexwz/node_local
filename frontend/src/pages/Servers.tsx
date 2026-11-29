@@ -1,8 +1,8 @@
 import {ReactNode, useEffect, useState} from 'react'
-import {api, busyEvent, busyLabels, errorText, itemKind, keyType, kindLabels, Overview, SecretKind, Server, stepLabels, TaskEvent, TaskKind} from '../api'
+import {api, busyEvent, busyLabels, ddStepLabels, errorText, itemKind, keyType, kindLabels, Overview, SecretKind, Server, stepLabels, TaskEvent, TaskKind} from '../api'
 import type {AskConfirm} from '../App'
 import {Banner, Card, Check, formatElapsed, formatTime, Spinner, useClock} from '../components'
-import {FingerprintDialog, SecretDialog, ServerDialog, UninstallDialog} from './dialogs'
+import {DDDialog, FingerprintDialog, SecretDialog, ServerDialog, UninstallDialog} from './dialogs'
 
 type Props = {
     overview: Overview
@@ -14,7 +14,7 @@ type Props = {
 }
 
 // Kinds whose result gets its own card instead of a banner.
-const resultKinds: TaskKind[] = ['deploy', 'upgrade', 'fetch', 'uninstall']
+const resultKinds: TaskKind[] = ['deploy', 'upgrade', 'fetch', 'uninstall', 'dd']
 
 export function Servers(props: Props) {
     const list = props.overview.servers ?? []
@@ -22,6 +22,7 @@ export function Servers(props: Props) {
     const [editing, setEditing] = useState<Server | 'new' | null>(null)
     const [secret, setSecret] = useState<{server: Server, kind: TaskKind, need: SecretKind} | null>(null)
     const [rekey, setRekey] = useState<Server | null>(null)
+    const [dd, setDD] = useState<{server: Server, need: SecretKind, inbound: number} | null>(null)
     const [error, setError] = useState('')
 
     useEffect(() => {
@@ -51,6 +52,17 @@ export function Servers(props: Props) {
                 return
             }
             await api.startTask(kind, sv.id, '', '')
+        } catch (e) {
+            setError(errorText(e))
+        }
+    }
+
+    // openDD asks for the reinstall's options and the login in one dialog.
+    const openDD = async (sv: Server) => {
+        setError('')
+        try {
+            const [need, inbound] = await Promise.all([api.secretNeeded(sv.id, 'dd'), api.relaysInto(sv.id)])
+            setDD({server: sv, need, inbound})
         } catch (e) {
             setError(errorText(e))
         }
@@ -88,18 +100,28 @@ export function Servers(props: Props) {
         panel = <Progress server={server} task={task}/>
     } else if (task && task.state === 'running' && task.kind === 'uninstall') {
         panel = <Card className="fill" title={`正在卸载 · ${server.label}`}><p className="muted"><Spinner/> 正在删除节点组件…</p></Card>
+    } else if (task && task.state === 'running' && task.kind === 'dd') {
+        panel = <DDProgress server={server} task={task}/>
+    } else if (task && task.state !== 'running' && task.kind === 'dd') {
+        panel = <DDResult server={server} task={task} done={() => props.dismissTask(server.id)}
+                          retry={() => {
+                              props.dismissTask(server.id)
+                              openDD(server)
+                          }}
+                          edit={() => setEditing(server)} rekey={() => setRekey(server)}/>
     } else if (task && task.state !== 'running' && resultKinds.includes(task.kind)) {
         panel = <Result server={server} task={task} overview={props.overview} done={() => props.dismissTask(server.id)}
                         retry={() => {
                             props.dismissTask(server.id)
                             start(server, task.kind === 'uninstall' ? 'uninstall-preview' : task.kind)
                         }}
-                        importToLauncher={() => importToLauncher(server)} openLauncher={openLauncher} rekey={() => setRekey(server)}/>
+                        importToLauncher={() => importToLauncher(server)} openLauncher={openLauncher} rekey={() => setRekey(server)}
+                        dd={() => openDD(server)}/>
     } else {
         panel = <>
             <Detail server={server} task={task} busy={busyEvent(props.tasks, server.id)} onStart={kind => start(server, kind)}
                     onEdit={() => setEditing(server)} onRemove={() => remove(server)} importToLauncher={() => importToLauncher(server)}
-                    dismiss={() => props.dismissTask(server.id)} rekey={() => setRekey(server)}/>
+                    dismiss={() => props.dismissTask(server.id)} rekey={() => setRekey(server)} dd={() => openDD(server)}/>
             <RelayCard server={server} open={() => props.openRelays(server.id)}/>
         </>
     }
@@ -134,6 +156,7 @@ export function Servers(props: Props) {
                                           setSelected(sv.id)
                                       }}/>}
             {secret && <SecretDialog server={secret.server} kind={secret.kind} need={secret.need} onClose={() => setSecret(null)}/>}
+            {dd && <DDDialog server={dd.server} need={dd.need} inbound={dd.inbound} onClose={() => setDD(null)}/>}
             {rekey && <FingerprintDialog server={rekey} onClose={() => setRekey(null)} onReplaced={async () => {
                 setRekey(null)
                 props.dismissTask(rekey.id)
@@ -222,11 +245,15 @@ function Detail(props: {
     importToLauncher: () => void
     dismiss: () => void
     rekey: () => void
+    dd: () => void
 }) {
     const {server, task} = props
     const busy = !!props.busy
     const installed = !!server.node?.installed
-    const failed = task && !busy && task.state !== 'succeeded'
+    const failed = task && !busy && (task.state === 'failed' || task.state === 'cancelled')
+    const ddButton = (
+        <button className="danger-text" style={installed ? undefined : {marginLeft: 'auto'}} disabled={busy} onClick={props.dd}>DD 重装…</button>
+    )
     const empty = task?.kind === 'uninstall-preview' && task.state === 'succeeded' && !(task.outcome?.items?.length)
     const act = (kind: TaskKind, label: string, primary = false) => (
         <button className={primary ? 'primary' : ''} disabled={busy} onClick={() => props.onStart(kind)}>
@@ -244,6 +271,8 @@ function Detail(props: {
                     {task.outcome?.nextStep && <><br/>{task.outcome.nextStep}</>}
                     {task.outcome?.errorCode === 'ssh_host_changed' &&
                         <><br/><button className="link" onClick={props.rekey}>重新读取指纹…</button></>}
+                    {task.outcome?.errorCode === 'unsupported_debian' &&
+                        <><br/><button className="link" onClick={props.dd}>用 DD 重装为 Debian 12…</button></>}
                 </Banner>
             )}
             {empty && <Banner kind="info" onClose={props.dismiss}>{task.outcome?.message}</Banner>}
@@ -273,9 +302,11 @@ function Detail(props: {
                             onClick={() => props.onStart('uninstall-preview')}>
                         {busy && task?.kind === 'uninstall-preview' && <Spinner/>}卸载…
                     </button>
+                    {ddButton}
                 </> : <>
                     {act('deploy', '部署节点', true)}
                     {act('status', '刷新状态')}
+                    {ddButton}
                 </>}
             </div>
             {installed ? (
@@ -285,7 +316,7 @@ function Detail(props: {
                     <b>取回配置</b><span>从节点读回当前配置，不改动服务器；部署时断线没拿到配置就用它。</span>
                 </div>
             ) : (
-                <p className="hint">部署会安装 MSBOOST 节点、开启 BBR，并用 fail2ban 保护 SSH，通常 2–5 分钟。服务器需要 Debian 11–13，并能访问 GitHub。</p>
+                <p className="hint">部署会安装 MSBOOST 节点、开启 BBR，并用 fail2ban 保护 SSH，通常 2–5 分钟。服务器需要 Debian 11–13，并能访问 GitHub；不是的话，可以先用「DD 重装…」把它重装为 Debian 12（会清空服务器）。</p>
             )}
         </Card>
     )
@@ -335,6 +366,7 @@ function Result(props: {
     importToLauncher: () => void
     openLauncher: () => void
     rekey: () => void
+    dd: () => void
 }) {
     const {server, task} = props
     const o = task.outcome ?? {}
@@ -396,7 +428,83 @@ function Result(props: {
                         : <button onClick={props.importToLauncher}>导入到启动器…</button>}
                 </>}
                 {!ok && o.errorCode === 'ssh_host_changed' && <button onClick={props.rekey}>重新读取指纹…</button>}
+                {!ok && o.errorCode === 'unsupported_debian' && <button className="danger-text" onClick={props.dd}>用 DD 重装为 Debian 12…</button>}
                 {!ok && <button onClick={props.retry}>重试</button>}
+                <button className="primary" style={{marginLeft: 'auto'}} onClick={props.done}>完成</button>
+            </div>
+        </Card>
+    )
+}
+
+// DDProgress shows a reinstall's two steps. Once the reboot is being
+// submitted, the task cannot be cancelled (see tasks.Runner.Cancel).
+function DDProgress(props: {server: Server, task: TaskEvent}) {
+    const {server, task} = props
+    useClock(true)
+    const current = Math.max(task.step, 1)
+    const rebooting = current >= 2
+    return (
+        <Card className="fill" title={`正在 DD 重装 · ${server.label}`}
+              actions={<span className="muted small">已用 {formatElapsed(Date.now() - task.started)}，准备通常需要几分钟</span>}>
+            <div className="progress"><span style={{width: `${Math.round((current - 0.5) / ddStepLabels.length * 100)}%`}}/></div>
+            <ul className="steps single">
+                {ddStepLabels.map((label, i) => {
+                    const n = i + 1
+                    return (
+                        <li key={n} className={n < current ? 'done' : n === current ? 'now' : ''}>
+                            <span className={'ic ' + (n < current ? 'check' : n === current ? '' : 'todo')}>
+                                {n < current ? <Check/> : n === current ? <Spinner/> : null}
+                            </span>
+                            {label}
+                        </li>
+                    )
+                })}
+            </ul>
+            <div className="notice" style={{marginTop: 'auto'}}>
+                {rebooting
+                    ? '正在提交重启，请不要关闭程序。这一步最多约 90 秒，不能取消。'
+                    : '取消只会断开这台电脑的连接。重装准备可能还在服务器上继续，下次重启时仍可能开始重装；取消后请先在 VPS 服务商控制台核实，不要直接重复提交 DD。'}
+            </div>
+            <div className="row-actions">
+                <button className="danger-text" style={{marginLeft: 'auto'}} disabled={rebooting} onClick={() => api.cancelTask(task.id)}>取消</button>
+            </div>
+        </Card>
+    )
+}
+
+// DDResult reports a finished reinstall. Only a failure, where no reboot was
+// submitted, offers a retry: submitted or not known to be, the reinstall may
+// already be running.
+function DDResult(props: {server: Server, task: TaskEvent, done: () => void, retry: () => void, edit: () => void, rekey: () => void}) {
+    const {server, task} = props
+    const o = task.outcome ?? {}
+    const login = o.dd && (o.dd.login === 'key' ? '私钥登录（当前私钥）' : '密码登录')
+    const title = task.state === 'executed' ? '已提交 DD 重装'
+        : task.state === 'unknown' ? 'DD 提交结果待核实'
+            : task.state === 'cancelled' ? '已取消 DD 重装' : 'DD 重装没有完成'
+    return (
+        <Card className="fill" title={`${title} · ${server.label}`}
+              actions={<span className="muted small">用时 {formatElapsed((task.finished ?? Date.now()) - task.started)}</span>}>
+            {task.state === 'executed' && <Banner kind="info">{o.message}</Banner>}
+            {(task.state === 'unknown' || task.state === 'cancelled') && <Banner kind="warn">{o.message}</Banner>}
+            {task.state === 'failed' && (
+                <Banner kind="error">{o.message}{o.errorCode && <span className="diag">（诊断编号 {o.errorCode}）</span>}</Banner>
+            )}
+            {o.dd && (task.state === 'executed' || task.state === 'unknown') && (
+                <dl className="check">
+                    <dt>目标系统</dt><dd>Debian 12</dd>
+                    <dt>{task.state === 'executed' ? '重装后 SSH' : '预期 SSH'}</dt>
+                    <dd>端口 {o.dd.port} <span className="muted">· root，{login}</span></dd>
+                </dl>
+            )}
+            {task.state === 'executed'
+                ? <div className="notice warn">{o.nextStep}</div>
+                : o.nextStep && <p className="muted">{o.nextStep}</p>}
+            <div className="row-actions" style={{marginTop: 'auto'}}>
+                {task.state === 'executed' && <button onClick={props.rekey}>重新读取指纹…</button>}
+                {task.state === 'unknown' && <button onClick={props.edit}>编辑服务器…</button>}
+                {task.state === 'failed' && o.errorCode === 'ssh_host_changed' && <button onClick={props.rekey}>重新读取指纹…</button>}
+                {task.state === 'failed' && <button onClick={props.retry}>重试</button>}
                 <button className="primary" style={{marginLeft: 'auto'}} onClick={props.done}>完成</button>
             </div>
         </Card>

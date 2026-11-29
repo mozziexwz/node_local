@@ -5,8 +5,11 @@ import {ClipboardSetText, EventsOn} from '../wailsjs/runtime/runtime'
 
 export type TaskKind =
     'deploy' | 'upgrade' | 'fetch' | 'status' | 'uninstall-preview' | 'uninstall' |
-    'relay' | 'forward' | 'relay-list' | 'relay-manage' | 'relay-uninstall-preview' | 'relay-uninstall'
-export type TaskState = 'running' | 'succeeded' | 'failed' | 'cancelled'
+    'relay' | 'forward' | 'relay-list' | 'relay-manage' | 'relay-uninstall-preview' | 'relay-uninstall' | 'dd'
+// A DD also ends executed (the reinstall was submitted, not yet installed)
+// or unknown (whether it was submitted is not known). Neither is a success
+// or a failure.
+export type TaskState = 'running' | 'succeeded' | 'executed' | 'unknown' | 'failed' | 'cancelled'
 
 export interface Health {
     bbr?: string
@@ -83,6 +86,13 @@ export interface Outcome {
     share?: string
     relays?: RelayRow[]
     managed?: Managed[]
+    dd?: DDOutcome
+}
+
+// How a reinstalled server is reached; never a password.
+export interface DDOutcome {
+    port: number
+    login: 'password' | 'key'
 }
 
 export interface TaskEvent {
@@ -91,7 +101,7 @@ export interface TaskEvent {
     frontId?: string
     kind: TaskKind
     state: TaskState
-    step: number // 1–10 while a deploy or upgrade runs
+    step: number // 1–11 while a deploy or upgrade runs, 1–2 while a DD runs
     started: number
     finished?: number
     outcome?: Outcome
@@ -176,6 +186,17 @@ export interface TaskOptions {
     udp?: boolean
     action?: string
     items?: string[]
+    dd?: DDOptions
+}
+
+// DDOptions are a reinstall's SSH port and login, as executor.DDOptions.
+export interface DDOptions {
+    confirmErase: boolean
+    portMode: 'keep' | 'new'
+    newPort?: number
+    passwordMode: 'keep' | 'new'
+    newPassword?: string
+    loginMode?: 'key' | 'password' // key login only
 }
 
 export interface ConfigItem {
@@ -241,6 +262,7 @@ export const api = {
     confirmUninstall: async (previewId: string) => plain<TaskEvent>(await Go.ConfirmUninstall(previewId)),
     discardUninstall: (previewId: string) => Go.DiscardUninstall(previewId),
     cancelTask: (id: string) => Go.CancelTask(id),
+    relaysInto: (id: string) => Go.RelaysInto(id),
     records: async () => plain<TaskRecord[] | null>(await Go.Records()) ?? [],
     clearRecords: () => Go.ClearRecords(),
     configs: async () => plain<ConfigItem[] | null>(await Go.Configs()) ?? [],
@@ -284,6 +306,15 @@ export const stepLabels = [
     '保存配置文件',
 ]
 
+// The steps of a DD, numbered like Event.Step.
+export const ddStepLabels = [
+    '连接服务器，准备重装 Debian 12（还没有重启）',
+    '提交重启指令，等待服务器断线',
+]
+
+// The shortest new root password a DD sets, as tasks.minDDPassword.
+export const minDDPassword = 8
+
 export const kindLabels: Record<TaskKind, string> = {
     deploy: '部署节点',
     upgrade: '升级节点',
@@ -297,6 +328,7 @@ export const kindLabels: Record<TaskKind, string> = {
     'relay-manage': '管理中转',
     'relay-uninstall-preview': '读取中转卸载清单',
     'relay-uninstall': '卸载全部中转',
+    dd: 'DD 重装',
 }
 
 // What a running task shows in the server list.
@@ -313,6 +345,7 @@ export const busyLabels: Record<TaskKind, string> = {
     'relay-manage': '处理中',
     'relay-uninstall-preview': '读取中',
     'relay-uninstall': '卸载中',
+    dd: 'DD 重装中',
 }
 
 // itemKind names an uninstall item's kind.
