@@ -32,6 +32,7 @@ import (
 const (
 	repository    = "https://github.com/mozziexwz/node"
 	executorDir   = "internal/executor"
+	fixtureDir    = executorDir + "/testdata"
 	installerPath = "installers/node/msboost.sh"
 	gostEnvPath   = "deploy/install-agent.sh"
 	gostJSONPath  = "installers/gost.json"
@@ -44,13 +45,17 @@ const (
 var reinstallFiles = []string{"LICENSE", "manifest.json", "reinstall.sh", "reinstall.upstream.sh"}
 
 // Files of the executor package the local edition does not use: the website
-// polling client and its parallel-slot test, the administrator's SFTP backup
+// polling client, agent health and self-upgrade code, the administrator's SFTP backup
 // helper, and the website's upgrade and fetch test, which checks the
 // website's wording: the local edition upgrades and fetches through
 // UpgradeWithProgress and FetchConfig with its own messages
 // (local_diagnostics.go), tested in local_deploy_test.go and
 // local_fetch_test.go.
 var excluded = map[string]bool{
+	"health.go":              true,
+	"health_test.go":         true,
+	"upgrade.go":             true,
+	"upgrade_test.go":        true,
 	"client.go":              true,
 	"client_test.go":         true,
 	"slots_test.go":          true,
@@ -201,8 +206,7 @@ func collect(source, commit string) ([]synced, error) {
 	}
 	var out []synced
 	for _, p := range strings.Split(strings.TrimSpace(string(list)), "\n") {
-		name := path.Base(p)
-		if path.Dir(p) != executorDir || excluded[name] || (path.Ext(name) != ".go" && path.Ext(name) != ".py") {
+		if !syncExecutorFile(p) {
 			continue
 		}
 		f, err := blob(source, commit, p, p)
@@ -308,22 +312,38 @@ func gostPins(source, commit string) (synced, error) {
 	return synced{file{Path: gostJSONPath, From: gostEnvPath, SHA256: digest(data), Derived: true}, data}, nil
 }
 
-// staleExecutorFiles lists executor files that are neither synced nor local.
+func syncExecutorFile(p string) bool {
+	if strings.HasPrefix(path.Base(p), "local_") {
+		return false
+	}
+	if path.Dir(p) == fixtureDir {
+		return path.Ext(p) == ".py"
+	}
+	return path.Dir(p) == executorDir && !excluded[path.Base(p)] && (path.Ext(p) == ".go" || path.Ext(p) == ".py")
+}
+
+// Only manage Python fixtures directly under testdata. Other test assets
+// and local_* files belong to the local edition.
 func staleExecutorFiles(keep map[string]bool) ([]string, error) {
-	entries, err := os.ReadDir(filepath.FromSlash(executorDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
 	var stale []string
-	for _, e := range entries {
-		p := executorDir + "/" + e.Name()
-		if e.IsDir() || strings.HasPrefix(e.Name(), "local_") || keep[p] {
+	for _, dir := range []string{executorDir, fixtureDir} {
+		entries, err := os.ReadDir(filepath.FromSlash(dir))
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		stale = append(stale, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			p := dir + "/" + e.Name()
+			if e.IsDir() || strings.HasPrefix(e.Name(), "local_") || keep[p] {
+				continue
+			}
+			if dir == fixtureDir && !syncExecutorFile(p) {
+				continue
+			}
+			stale = append(stale, p)
+		}
 	}
 	return stale, nil
 }

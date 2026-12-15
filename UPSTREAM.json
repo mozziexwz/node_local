@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/mozziexwz/node",
-  "tag": "v2.14.0",
-  "commit": "9694965f6099c40143104423d12a4ad1d9c9af00",
+  "tag": "v2.22.3",
+  "commit": "e655cae8cc2fe90d13f3ac5315d095939c3d1593",
   "files": [
     {
       "path": "installers/gost.json",
@@ -12,7 +12,7 @@
     {
       "path": "installers/node/msboost.sh",
       "from": "installers/node/msboost.sh",
-      "sha256": "4d6e93f794862a98e5ba54080a19f976ff72015d2f912fe586cb8f071879368e"
+      "sha256": "ae831b461539a3e22c76ffca341aba383b234062cd8a94a63e9c7012f94e2316"
     },
     {
       "path": "installers/reinstall/LICENSE",
@@ -22,12 +22,12 @@
     {
       "path": "installers/reinstall/manifest.json",
       "from": "installers/reinstall/manifest.json",
-      "sha256": "93e02a684194edc09608c43850af803715098f5f49108cae5c8775e95be713bb"
+      "sha256": "24564370c06c4c9484c58996bf889c9ff8e214c5e58c942474af47e6f42b2622"
     },
     {
       "path": "installers/reinstall/reinstall.sh",
       "from": "installers/reinstall/reinstall.sh",
-      "sha256": "5683838626eeda9236c3d119e497668c25b2db70d586c979100bcb6adc888a1c"
+      "sha256": "ed10f9d102ccd7217bcf2162b80b77f61342f133c24938a59a92c3dfe9466a20"
     },
     {
       "path": "installers/reinstall/reinstall.upstream.sh",
@@ -37,12 +37,12 @@
     {
       "path": "internal/executor/bbr.go",
       "from": "internal/executor/bbr.go",
-      "sha256": "9f8fd5f2477b292655ea2f5c02355c811a98baecd11cf42488ae6b70dfd8032d"
+      "sha256": "7af261384ec7822b091310f91e260d8c34c8a6749deecc14e43d9436f6180407"
     },
     {
       "path": "internal/executor/bbr_failure_test.go",
       "from": "internal/executor/bbr_failure_test.go",
-      "sha256": "fdfd97ca881759740f8b6e53b4e79d8fdecc702d26b46454a119d9f4e465d0b9"
+      "sha256": "f82396d8654f1dc305447d3919dddf0d536118de5914a5d4538a44939bddc148"
     },
     {
       "path": "internal/executor/bbr_test.go",
@@ -52,7 +52,7 @@
     {
       "path": "internal/executor/cleanup.go",
       "from": "internal/executor/cleanup.go",
-      "sha256": "ddf572ae5e15128fe244ddd643836df362b9d13c28fcfd7ccd10f5ccfc4314e6"
+      "sha256": "8865f5d934253d67bfcec1bb3c1801782927bf7e4633bf57c489d093204d71ed"
     },
     {
       "path": "internal/executor/debian_preflight_test.go",
@@ -62,12 +62,17 @@
     {
       "path": "internal/executor/diagnostics.go",
       "from": "internal/executor/diagnostics.go",
-      "sha256": "f1a11fb56c393a41c7e1edcf5324b2ef8e849c9626b101105eb1f652107c9714"
+      "sha256": "315df9bf936bb516c2972ff7ef1a70fe1d0a5dfb7c4bcb71b55e8e9f71111d0f"
+    },
+    {
+      "path": "internal/executor/diagnostics_prelude_test.go",
+      "from": "internal/executor/diagnostics_prelude_test.go",
+      "sha256": "da5d66158c92346f6580f85ca502e0d090f2e9151e61c2b16a3f00e21e94528e"
     },
     {
       "path": "internal/executor/engine.go",
       "from": "internal/executor/engine.go",
-      "sha256": "5356ce5e8de1348df2ae2939e6d4266c36263a1a667e9c7dc650652b524fafa5"
+      "sha256": "b10340a6dc4a0bce275c0d4d7999999918548fdb36450fa0b30c232a1fe78814"
     },
     {
       "path": "internal/executor/executor_test.go",
@@ -87,17 +92,22 @@
     {
       "path": "internal/executor/free_relay_guard.py",
       "from": "internal/executor/free_relay_guard.py",
-      "sha256": "c9ed6f8d20fa92745a3e20a6767a579041cd00e1cf6668294a1cd82638187dba"
+      "sha256": "2daa42963c628308ae8ea775ee8bd247ad4856e6d8f742920e15a7f0ba8aa580"
     },
     {
       "path": "internal/executor/free_relay_guard_test.py",
       "from": "internal/executor/free_relay_guard_test.py",
-      "sha256": "f820560f240b4c9eb87b85f9dcde8c7fc5fa24b7320004ebb1f4c6ecfa426d3e"
+      "sha256": "eb4095e5b3b18abccbbf5287faee7c3e16eb665e0850160a5f5c884afb09094f"
     },
     {
       "path": "internal/executor/gost.go",
       "from": "internal/executor/gost.go",
-      "sha256": "1f89cbaf1b8240aba052444c738560b614b5fe8a504f278e736c41efef040590"
+      "sha256": "fbb21a90d328aeafe3da11dac51d63c28c9eed6d3e810ec328aa8390b299511d"
+    },
+    {
+      "path": "internal/executor/gost_mirror_test.go",
+      "from": "internal/executor/gost_mirror_test.go",
+      "sha256": "0f8b8f8deff1329a25b514b000c33a18ae4463cdf3d9046aefb443272c1894d8"
     },
     {
       "path": "internal/executor/gost_test.go",
@@ -147,7 +157,7 @@
     {
       "path": "internal/executor/remediation_test.go",
       "from": "internal/executor/remediation_test.go",
-      "sha256": "1ff4050c75899d22803bcc02d1597cbd799ad68a440484a18426048cd792c6f7"
+      "sha256": "9e5ddb0c9b013f9fb36244556aa04697864d32ee8b08b1e07d8e9d4c5f94c47b"
     },
     {
       "path": "internal/executor/scoped_cleanup_test.go",
@@ -167,7 +177,12 @@
     {
       "path": "internal/executor/tcp_probe_cleanup_test.go",
       "from": "internal/executor/tcp_probe_cleanup_test.go",
-      "sha256": "84fac775f45f09285835606722ddf60505345e2458808f3347ae732ce8d39781"
+      "sha256": "93f854fa9435a6e8d5b0b41fc6ec8ee02fb3f343a6e870bd1131795bdad71342"
+    },
+    {
+      "path": "internal/executor/testdata/tcp_probe_released.py",
+      "from": "internal/executor/testdata/tcp_probe_released.py",
+      "sha256": "981fd3f6b7434849ea6b2fb751527c119e4ada90abef48f594f70b56e9ba1683"
     },
     {
       "path": "internal/executor/types.go",
@@ -187,7 +202,7 @@
     {
       "path": "internal/executor/verify.go",
       "from": "internal/executor/verify.go",
-      "sha256": "1eeaaafb2bd451e190d5176655c9bfad6adcea020cc07b11613f1eaaeb0b0c26"
+      "sha256": "3a0b295dc21d4f6fda2b13f3dae5ce86ba6c0fe781e726f5d180dca88158508a"
     },
     {
       "path": "internal/executor/verify_field_test.go",
@@ -195,14 +210,29 @@
       "sha256": "17842843000fa8101420de95956c26a8e753f8c9d1e0e2d19adc1cd47f6d1ad1"
     },
     {
+      "path": "internal/executor/verify_ipv6.go",
+      "from": "internal/executor/verify_ipv6.go",
+      "sha256": "14d3589e30873a20253a293646c71dddf0aed04bbf9cc02debc998dab39f90ba"
+    },
+    {
+      "path": "internal/executor/verify_ipv6_test.go",
+      "from": "internal/executor/verify_ipv6_test.go",
+      "sha256": "2247974539833194368d657c75cc50ff3249170aac35471888c9db86a23f571b"
+    },
+    {
       "path": "internal/executor/verify_mihomo.go",
       "from": "internal/executor/verify_mihomo.go",
-      "sha256": "1e2cd2fc6075f67cd13fec2f546e4542b1ac913bcb2e1039d8916faeb0322745"
+      "sha256": "0b05175da71803f4c4f10213c146de7cc77c55b4004d98f9bd0216524c1fe002"
     },
     {
       "path": "internal/executor/verify_relay_test.go",
       "from": "internal/executor/verify_relay_test.go",
-      "sha256": "dbc8314ad49559b611d4d0fc12b8a474fc20b1b74d6980807507b766d1517793"
+      "sha256": "77f6ebdcbfee0069e3374957e7630493deb898d1840150b0c35856ec2d789e39"
+    },
+    {
+      "path": "internal/executor/verify_ssrf_test.go",
+      "from": "internal/executor/verify_ssrf_test.go",
+      "sha256": "52ebfba92cef4933476fb8c3e32e269795ff0775618ac3242562dcb449e5c9f6"
     },
     {
       "path": "internal/executor/verify_test.go",

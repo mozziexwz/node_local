@@ -99,7 +99,7 @@ func aboutInfo() AboutDTO {
 				License: "MIT", URL: "https://react.dev"},
 			// Embedded and sent to the server for a DD; its internal resource
 			// addresses are pinned to the same upstream commit.
-			{Name: "reinstall（DD 重装脚本）", Version: installers.ReinstallCommit() + "（固定上游提交，已修改资源地址）", Copyright: "bin456789 及贡献者",
+			{Name: "reinstall（DD 重装脚本）", Version: installers.ReinstallCommit() + "（固定上游提交，已修改资源地址并恢复 TLS 校验）", Copyright: "bin456789 及贡献者",
 				License: "GPL-3.0", URL: "https://github.com/bin456789/reinstall"},
 		},
 		// Downloaded by the server from their GitHub releases during a deploy

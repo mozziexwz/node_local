@@ -75,8 +75,10 @@ scope,expected,action=sys.argv[1:4]
 selected=sys.argv[4] if len(sys.argv)>4 else ''
 managed_uid=-1;managed_gid=-1
 probe_present=False
-# This identity is synchronized with the single-file installer's embedded source.
-probe_source_sha256='981fd3f6b7434849ea6b2fb751527c119e4ada90abef48f594f70b56e9ba1683'
+# These identities are synchronized with the single-file installer's embedded
+# source: the current one first, then every released one, so nodes installed
+# by an older release can still be verified and cleaned.
+probe_source_sha256s={'ce15a2fe8e9fce7ab793ab0eddb526829c68a5ca669834330b4c91058e24a19a','981fd3f6b7434849ea6b2fb751527c119e4ada90abef48f594f70b56e9ba1683'}
 class Rejected(Exception): pass
 def reject(): raise Rejected()
 def run(args):
@@ -174,9 +176,11 @@ def check_unit(unit,path,required=None):
     values=dict(line.split('=',1) for line in required or [])
     credentials=[line.split('=',1)[1] for line in required or [] if line.startswith('LoadCredential=')]
     if unit=='msboost-tcp-probe.service':
-        expected={'Unit':{'Description':'msboost TCP probe v2','After':'msboost.service','PartOf':'msboost.service','BindsTo':'msboost.service'},'Install':{'WantedBy':'msboost.service'},'Service':{'Type':'simple','User':'msboost','Group':'msboost','ExecStart':'/usr/bin/python3 -B /etc/msboost/relay_tcp_probe.py --config /etc/msboost/tcp-probe.json','Restart':'on-failure','RestartSec':'3s','SyslogIdentifier':'msboost-tcp-probe','UMask':'0027','NoNewPrivileges':'true','PrivateTmp':'true','ProtectHome':'true','ProtectSystem':'strict','ProtectKernelTunables':'true','ProtectKernelModules':'true','ProtectControlGroups':'true','RestrictSUIDSGID':'true','LockPersonality':'true','MemoryDenyWriteExecute':'true','RestrictAddressFamilies':'AF_INET','CapabilityBoundingSet':'','MemoryMax':'64M','TasksMax':'8','LimitNOFILE':'64'}}
+        expected={'Unit':{'Description':'msboost TCP probe v2','After':'msboost.service','PartOf':'msboost.service','BindsTo':'msboost.service'},'Install':{'WantedBy':'msboost.service'},'Service':{'Type':'simple','User':'msboost','Group':'msboost','ExecStart':'/usr/bin/python3 -B /etc/msboost/relay_tcp_probe.py --config /etc/msboost/tcp-probe.json','Restart':'on-failure','RestartSec':'3s','SyslogIdentifier':'msboost-tcp-probe','UMask':'0027','NoNewPrivileges':'true','PrivateTmp':'true','ProtectHome':'true','ProtectSystem':'strict','ProtectKernelTunables':'true','ProtectKernelModules':'true','ProtectControlGroups':'true','RestrictSUIDSGID':'true','LockPersonality':'true','MemoryDenyWriteExecute':'true','RestrictAddressFamilies':'AF_INET','CapabilityBoundingSet':'','MemoryMax':'64M','TasksMax':'16','LimitNOFILE':'64'}}
     else:
         expected={'Unit':{'Description':values['Description'],'After':'network-online.target','Wants':'network-online.target'},'Install':{'WantedBy':'multi-user.target'}}
+    if unit=='msboost-tcp-probe.service' and 'TasksMax=8' in lines:
+        expected['Service']['TasksMax']='8' # the unit as released before v2.18.0
     if scope=='relay':
         expected['Service']={'Type':'simple','DynamicUser':'true','LoadCredential':credentials,'ExecStart':values['ExecStart'],'Restart':'on-failure','RestartSec':'3','NoNewPrivileges':'true','PrivateTmp':'true','ProtectSystem':'strict','ProtectHome':'true','RestrictAddressFamilies':'AF_INET AF_INET6 AF_UNIX'}
         if 'KillMode' in values: expected['Service']['KillMode']=values['KillMode']
@@ -218,7 +222,7 @@ def check_probe_file(path,mode,gid):
 def check_probe():
     source='/etc/msboost/relay_tcp_probe.py';config='/etc/msboost/tcp-probe.json';unitpath='/etc/systemd/system/msboost-tcp-probe.service'
     check_probe_file(source,0o640,managed_gid);check_probe_file(config,0o640,managed_gid);check_probe_file(unitpath,0o644,0)
-    if fingerprint(source)[0][4]!=probe_source_sha256: reject()
+    if fingerprint(source)[0][4] not in probe_source_sha256s: reject()
     def unique(pairs):
         document={}
         for key,value in pairs:
@@ -286,7 +290,9 @@ try:
             if not os.path.isdir(conf): reject()
             # Older releases have no marker; the complete unit and config layout
             # below must still prove this project's installation convention.
-            allowed={'config.json','guard.json','guard.py','managed-by','meta.json','paused','ufw-owned','firewalld-runtime-owned','firewalld-permanent-owned'}
+            # UDP markers are the exact names relay_script.go writes for a relay
+            # that also forwards UDP on the same public port.
+            allowed={'config.json','guard.json','guard.py','managed-by','meta.json','paused','ufw-owned','firewalld-runtime-owned','firewalld-permanent-owned','ufw-udp-owned','firewalld-runtime-udp-owned','firewalld-permanent-udp-owned'}
             if not set(os.listdir(conf)).issubset(allowed) or not os.path.isfile(conf+'/config.json'): reject()
             if os.path.exists(conf+'/managed-by') and read(conf+'/managed-by').strip()!='msboost-free-v1': reject()
             validate(unitpath)
@@ -307,7 +313,11 @@ try:
             validate(binary)
             if not os.path.isfile(binary): reject()
             document=json.loads(read(conf+'/config.json'))
-            if len(document.get('services',[]))!=1 or document['services'][0].get('name')!='msboost-free': reject()
+            services=document.get('services',[])
+            # Same shape relay_manage.go accepts: the TCP service, optionally one UDP service.
+            if type(services) is not list or not 1<=len(services)<=2 or services[0].get('name')!='msboost-free': reject()
+            udp_service=services[1] if len(services)==2 else None
+            if udp_service is not None and (udp_service.get('name')!='msboost-free-udp' or udp_service.get('handler',{}).get('type')!='udp' or udp_service.get('listener',{}).get('type')!='udp'): reject()
             if guarded:
                 guard_config=json.loads(read(conf+'/guard.json'))
                 if set(guard_config)!={'publicPort','backendPort'}: reject()
@@ -319,16 +329,18 @@ try:
                 port=str(port)
             else:
                 port=str(document['services'][0].get('addr','')).lstrip(':')
-            for mode in ['ufw','firewalld-runtime','firewalld-permanent']:
+            # The UDP service listens on the same public port as TCP.
+            if udp_service is not None and udp_service.get('addr')!=':'+port: reject()
+            for mode,protocol in [('ufw','tcp'),('firewalld-runtime','tcp'),('firewalld-permanent','tcp'),('ufw-udp','udp'),('firewalld-runtime-udp','udp'),('firewalld-permanent-udp','udp')]:
                 path=conf+'/'+mode+'-owned'
                 if os.path.exists(path):
                     fields=read(path).split()
-                    if mode=='ufw':
+                    if mode.startswith('ufw'):
                         if fields!=[port]: reject()
-                        firewall(port,'1','0','0','')
+                        firewall(port,'1','0','0','',protocol)
                     else:
                         if len(fields)!=2 or fields[1]!=port: reject()
-                        firewall(port,'0','1' if mode.endswith('runtime') else '0','1' if mode.endswith('permanent') else '0',fields[0])
+                        firewall(port,'0','1' if '-runtime' in mode else '0','1' if '-permanent' in mode else '0',fields[0],protocol)
             add(conf,'directory');add(unitpath,'file')
     for mode,zone,rule in firewalls: items.append({'path':mode+':'+zone+':'+rule,'kind':'firewall'})
     digest=hashlib.sha256(json.dumps([scope,records,firewalls],sort_keys=True,separators=(',',':')).encode()).hexdigest()

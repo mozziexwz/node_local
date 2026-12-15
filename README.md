@@ -2,7 +2,9 @@
 
 在自己的电脑上用 SSH 直接部署和管理 MSBOOST 节点与自备中转。SSH 密码或私钥只在本机内存里使用，不经过网站，也不保存到硬盘。
 
-> **状态：v1.3.0（DD 重装 Debian 12、建中转下载加速）已于 2026-11-29 发布；v1.2.0（部署节点时自动配置 fail2ban）于 2026-11-12 发布；v1.1.0（节点和中转支持 UDP）于 2026-11-01 发布；v1.0.0 于 2026-10-22 发布（M0–M3 完成）。** 规划见 [docs/MSBOOST本地版开发规划.md](docs/MSBOOST本地版开发规划.md)，各阶段说明在 [docs/m0](docs/m0/README.md)、[docs/m1](docs/m1/README.md)、[docs/m2](docs/m2/README.md)、[docs/m3](docs/m3/README.md)、[docs/v1.1.0](docs/v1.1.0/README.md)、[docs/v1.2.0](docs/v1.2.0/README.md)、[docs/v1.3.0](docs/v1.3.0/README.md)。
+> **状态：[v1.3.1](docs/releases/v1.3.1.md) 同步网站 v2.22.3 引擎，修复新版节点和 UDP 中转的清理问题，恢复 DD 下载的 TLS 校验（[测试记录](docs/v1.3.1/README.md)）。**
+
+> **历史版本：v1.3.0（DD 重装 Debian 12、建中转下载加速）已于 2026-11-29 发布；v1.2.0（部署节点时自动配置 fail2ban）于 2026-11-12 发布；v1.1.0（节点和中转支持 UDP）于 2026-11-01 发布；v1.0.0 于 2026-10-22 发布（M0–M3 完成）。** 规划见 [docs/MSBOOST本地版开发规划.md](docs/MSBOOST本地版开发规划.md)，各阶段说明在 [docs/m0](docs/m0/README.md)、[docs/m1](docs/m1/README.md)、[docs/m2](docs/m2/README.md)、[docs/m3](docs/m3/README.md)、[docs/v1.1.0](docs/v1.1.0/README.md)、[docs/v1.2.0](docs/v1.2.0/README.md)、[docs/v1.3.0](docs/v1.3.0/README.md)。
 
 ## 能做什么
 
@@ -33,7 +35,7 @@
 执行引擎（`internal/executor`）、节点安装脚本（`installers/node/msboost.sh`）和 DD 用的 reinstall 脚本（`installers/reinstall/`，来自 [bin456789/reinstall](https://github.com/bin456789/reinstall) 的固定提交，GPL-3.0）原样复制自网站仓库 [mozziexwz/node](https://github.com/mozziexwz/node) 的固定版本，来源和每个文件的 sha256 记录在 [UPSTREAM.json](UPSTREAM.json)。这些文件不要手改，用同步工具更新：
 
 ```powershell
-go run ./scripts/syncnode -tag v2.14.0 -source ..\MSBOOST.DE
+go run ./scripts/syncnode -tag v2.22.3 -source ..\MSBOOST.DE
 ```
 
 本地版自己的补充放在 `internal/executor/local_*.go`，同步时不受影响。CI 会从网站仓库重新生成同步文件并逐字节比对。

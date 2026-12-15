@@ -5,6 +5,7 @@ on 127.0.0.1 and retains target forwarding and rate limiting. This file is
 embedded in the server binary and installed as a systemd credential.
 """
 
+import errno
 import json
 import selectors
 import signal
@@ -98,6 +99,11 @@ def _serve_connection(client, backend_port, active, active_lock, permits):
         permits.release()
 
 
+# Only these mean the host has no usable IPv6; anything else, such as the
+# port being in use, is a real failure that IPv4 must not paper over.
+_NO_IPV6 = {errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.EADDRNOTAVAIL}
+
+
 def _public_listener(port):
     for family, address in ((socket.AF_INET6, ("::", port)),
                             (socket.AF_INET, ("0.0.0.0", port))):
@@ -109,10 +115,45 @@ def _public_listener(port):
                 listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
             listener.bind(address)
             return listener
-        except OSError:
+        except OSError as error:
             if listener is not None:
                 listener.close()
+            # A dual-stack port held by another program would otherwise fall
+            # back to IPv4 only and silently drop the relay's IPv6 clients.
+            if family == socket.AF_INET6 and error.errno not in _NO_IPV6:
+                raise
     raise OSError("public relay port is unavailable")
+
+
+_next_worker_warning = 0.0
+
+
+def _start_worker(client, backend_port, active, active_lock, permits):
+    global _next_worker_warning
+    if not permits.acquire(blocking=False):
+        client.close()
+        return
+    try:
+        with active_lock:
+            active.add(client)
+        threading.Thread(target=_serve_connection,
+                         args=(client, backend_port, active, active_lock,
+                               permits), daemon=True).start()
+    except (RuntimeError, OSError, MemoryError):
+        with active_lock:
+            active.discard(client)
+        permits.release()
+        try:
+            client.close()
+        except OSError:
+            pass
+        now = time.monotonic()
+        if now >= _next_worker_warning:
+            _next_worker_warning = now + 60
+            try:
+                print("relay worker unavailable; connection closed", file=sys.stderr)
+            except OSError:
+                pass
 
 
 def main():
@@ -172,14 +213,7 @@ def main():
                 client, _ = listener.accept()
             except socket.timeout:
                 continue
-            if not permits.acquire(blocking=False):
-                client.close()
-                continue
-            with active_lock:
-                active.add(client)
-            threading.Thread(target=_serve_connection,
-                             args=(client, backend_port, active, active_lock,
-                                   permits), daemon=True).start()
+            _start_worker(client, backend_port, active, active_lock, permits)
         return 1
     finally:
         listener.close()

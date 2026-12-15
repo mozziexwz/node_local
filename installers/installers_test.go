@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,16 @@ func TestEngineHasGostPins(t *testing.T) {
 	}
 	if e.GostCache != nil {
 		t.Fatal("this program must not push GOST over SSH")
+	}
+}
+
+// The unmodified upstream copy and historical comments mention --insecure.
+// Only the executable lines in the embedded DD installer are relevant here.
+func TestReinstallDownloadsVerifyTLS(t *testing.T) {
+	unsafeFlag := regexp.MustCompile(`(^|[[:space:]])(--insecure|-k|--no-check-certificate)([[:space:]]|$)`)
+	for i, line := range strings.Split(string(ReinstallScript().Data), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") && unsafeFlag.MatchString(line) {
+			t.Errorf("TLS verification disabled on installer line %d", i+1)
+		}
 	}
 }
