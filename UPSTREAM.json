@@ -1,18 +1,18 @@
 {
   "repository": "https://github.com/mozziexwz/node",
-  "tag": "v2.22.3",
-  "commit": "e655cae8cc2fe90d13f3ac5315d095939c3d1593",
+  "tag": "v2.23.0",
+  "commit": "76b7eac7d25d1ed1da5ec3cb76942e4ee00a75a4",
   "files": [
     {
       "path": "installers/gost.json",
       "from": "deploy/install-agent.sh",
-      "sha256": "1b26bf2f100d20721dcb02546225a00c6aa57e14938755e29e29adba9e48fbbf",
+      "sha256": "14da6b9e30876f17603f880b83592087d5816710825add766e083ac85f92c4de",
       "derived": true
     },
     {
       "path": "installers/node/msboost.sh",
       "from": "installers/node/msboost.sh",
-      "sha256": "ae831b461539a3e22c76ffca341aba383b234062cd8a94a63e9c7012f94e2316"
+      "sha256": "5739e08a38e7717b757f18b79c559454b78a0135a4036c032c08731701d854bc"
     },
     {
       "path": "installers/reinstall/LICENSE",
@@ -62,17 +62,17 @@
     {
       "path": "internal/executor/diagnostics.go",
       "from": "internal/executor/diagnostics.go",
-      "sha256": "315df9bf936bb516c2972ff7ef1a70fe1d0a5dfb7c4bcb71b55e8e9f71111d0f"
+      "sha256": "92b5f59368ad57c92059eb29669417c22395488a637515332fde271b78fac704"
     },
     {
       "path": "internal/executor/diagnostics_prelude_test.go",
       "from": "internal/executor/diagnostics_prelude_test.go",
-      "sha256": "da5d66158c92346f6580f85ca502e0d090f2e9151e61c2b16a3f00e21e94528e"
+      "sha256": "90e7d4aec7b9492470037e4118de70537905d86264f4f9397c300e1083be1d5b"
     },
     {
       "path": "internal/executor/engine.go",
       "from": "internal/executor/engine.go",
-      "sha256": "b10340a6dc4a0bce275c0d4d7999999918548fdb36450fa0b30c232a1fe78814"
+      "sha256": "e85f473635c9f60c7424ef99c731d5573571e97fe1d018146015b8c6a583342e"
     },
     {
       "path": "internal/executor/executor_test.go",
@@ -122,7 +122,7 @@
     {
       "path": "internal/executor/relay_cache.go",
       "from": "internal/executor/relay_cache.go",
-      "sha256": "0d871e9e296befa6cd67e45bf6905e99d406a3ad18b6a449d2f6234bcdcc54c0"
+      "sha256": "ea50ff7380108bd535df13bebe487fb438cda96eb9f33870d95178a1de8d79c9"
     },
     {
       "path": "internal/executor/relay_cache_test.go",
@@ -132,17 +132,17 @@
     {
       "path": "internal/executor/relay_code_test.go",
       "from": "internal/executor/relay_code_test.go",
-      "sha256": "7ed2efc0d4bf453f31ba2ab64234fb46918e76ef3cd1aad36ffb6161a72fabfc"
+      "sha256": "c4996af74233bb2829a31a67697f7df844472b4810326a570caa146488ac3ad5"
     },
     {
       "path": "internal/executor/relay_manage.go",
       "from": "internal/executor/relay_manage.go",
-      "sha256": "443421b9d5ce6bb0953dc0254f94628763fa7bae2ac60fc0b0eac368432bdf29"
+      "sha256": "0e7bb4b9cc2fcdf86ed7f35e2260cc17857337c8e7f31b1d45524e41b53ca283"
     },
     {
       "path": "internal/executor/relay_script.go",
       "from": "internal/executor/relay_script.go",
-      "sha256": "0c52266e2e587d5a1965d3f0a7c253efd9b56543448b6aa368cc9ad3a2b6a618"
+      "sha256": "6753cb7fbe963615b099ecacce471109c4c3742e557e13cabd47346bbc8eec43"
     },
     {
       "path": "internal/executor/relay_service_test.go",
@@ -187,7 +187,7 @@
     {
       "path": "internal/executor/types.go",
       "from": "internal/executor/types.go",
-      "sha256": "ff23fbbdec2386d57e9233e7a6427524ba8c2a53b0664f0cd1d2475c7d863322"
+      "sha256": "39f4ca2521deeba97d721a6aec25c7c6596b93689867fae19574700f7c16b7c1"
     },
     {
       "path": "internal/executor/unattended_test.go",
@@ -197,7 +197,7 @@
     {
       "path": "internal/executor/validation.go",
       "from": "internal/executor/validation.go",
-      "sha256": "222bc9486cd32d6a21d630f164ba0e97a13f43985342c9028ec9a49e709c325d"
+      "sha256": "f3c1986f6bb99ad7257624307a51ef0d77e9165cf6fbd1a7fc868f1af37ba140"
     },
     {
       "path": "internal/executor/verify.go",
@@ -222,12 +222,12 @@
     {
       "path": "internal/executor/verify_mihomo.go",
       "from": "internal/executor/verify_mihomo.go",
-      "sha256": "0b05175da71803f4c4f10213c146de7cc77c55b4004d98f9bd0216524c1fe002"
+      "sha256": "300b3dc65831ed61915bd882c4ee3fcf2082e909b3779e392b8fb343fde7e680"
     },
     {
       "path": "internal/executor/verify_relay_test.go",
       "from": "internal/executor/verify_relay_test.go",
-      "sha256": "77f6ebdcbfee0069e3374957e7630493deb898d1840150b0c35856ec2d789e39"
+      "sha256": "04319666db5b5430985b5331e0dd568a7e2cab30d0139bdab534acf7a2c08564"
     },
     {
       "path": "internal/executor/verify_ssrf_test.go",

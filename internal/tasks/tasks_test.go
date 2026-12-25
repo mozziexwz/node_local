@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/mozziexwz/node_local/installers"
 	"github.com/mozziexwz/node_local/internal/executor"
 	"github.com/mozziexwz/node_local/internal/logx"
 	"github.com/mozziexwz/node_local/internal/relays"
@@ -511,6 +512,69 @@ func TestRelayRejectsBadOptions(t *testing.T) {
 	}
 	if _, err := h.runner.Start(RelayManage, h.relay.ID, Secret{Password: sshPassword}, Options{Action: "reboot", Items: []string{"ar"}}); err == nil {
 		t.Error("an unknown relay action was accepted")
+	}
+}
+
+func TestSingleRelayCoreUpgrade(t *testing.T) {
+	h := newHarness(t)
+	h.runner.newEngine = func(store.Settings) *executor.Engine {
+		e := installers.NewEngine()
+		e.Remote = h.fake
+		return e
+	}
+	for _, opts := range []Options{
+		{Action: "upgrade", Items: []string{"oldr", "newr"}},
+		{Action: "upgrade", Items: []string{"oldr"}, RateMbps: 1},
+	} {
+		if _, err := h.runner.Start(RelayManage, h.relay.ID, Secret{Password: sshPassword}, opts); err == nil {
+			t.Fatalf("accepted unsafe upgrade %+v", opts)
+		}
+	}
+	if len(h.fake.scripts) != 0 || RelayManage.timeout("upgrade") != Relay.timeout("") || RelayManage.timeout("pause") != 2*time.Minute {
+		t.Fatal("invalid upgrade reached the remote or incorrect task timeout")
+	}
+	h.fake.inventory = `[
+		{"id":"oldr","role":"relay","port":41001,"target":"9.9.9.9:30512","rateMbps":5,"state":"paused","gostVersion":"3.3.0"},
+		{"id":"newr","role":"relay","port":41002,"target":"9.9.9.9:30512","rateMbps":5,"state":"running","gostVersion":"3.3.3"},
+		{"id":"otherr","role":"relay","port":41003,"target":"9.9.9.9:30512","rateMbps":5,"state":"running","gostVersion":"other","gostUpgradeAvailable":true}
+	]`
+	list, _ := h.wait(h.start(RelayList, h.relay, Options{}).ID)
+	rows := list.Outcome.Relays
+	if len(rows) != 3 || rows[0].GostVersion != "3.3.0" || !rows[0].GostUpgradeAvailable ||
+		rows[1].GostVersion != "3.3.3" || rows[1].GostUpgradeAvailable || rows[2].GostVersion != "unknown" || rows[2].GostUpgradeAvailable {
+		t.Fatalf("wrong version or upgrade eligibility: %+v", rows)
+	}
+	ev, err := h.runner.Start(RelayManage, h.relay.ID, Secret{}, Options{Action: "upgrade", Items: []string{"oldr"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, _ := h.wait(ev.ID)
+	if done.State != "succeeded" || !strings.Contains(done.Outcome.Message, "v3.3.3") ||
+		len(done.Outcome.Managed) != 1 || done.Outcome.Managed[0].ID != "oldr" {
+		t.Fatalf("upgrade: %+v", done.Outcome)
+	}
+	if sv, _ := h.list.Get(h.relay.ID); sv.Relays.Count != 3 {
+		t.Fatal("upgrade changed relay count")
+	}
+}
+
+func TestRelayUpgradeFailures(t *testing.T) {
+	h := newHarness(t)
+	m := &executor.RelayManage{Action: "upgrade", Items: []string{"oldr"}}
+	for code, want := range map[string]string{
+		"rolled_back": "已恢复原核心", "rollback_failed": "自动回滚也未完成",
+		"unknown_version": "无法确认", "not_found": "未找到", "failed": "升级未完成",
+	} {
+		res := executor.Result{State: "succeeded", Managed: []executor.RelayManageResult{{ID: "oldr", Error: code}}}
+		state, out := h.runner.finishManage(h.relay, m, res)
+		if state != "failed" || !strings.Contains(out.Message, want) {
+			t.Errorf("%s: %+v", code, out)
+		}
+	}
+	for _, items := range [][]executor.RelayManageResult{nil, {{ID: "otherr", OK: true}}} {
+		if state, _ := h.runner.finishManage(h.relay, m, executor.Result{State: "succeeded", Managed: items}); state != "failed" {
+			t.Fatalf("accepted unconfirmed upgrade: %+v", items)
+		}
 	}
 }
 

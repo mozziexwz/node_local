@@ -14,11 +14,11 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
 
       - name: Test
         run: go test -count=1 ./internal/... ./installers/... ./cmd/... ./scripts/...
@@ -32,15 +32,17 @@ jobs:
         run: |
           git clone --quiet --filter=blob:none --no-checkout "$(jq -r .repository UPSTREAM.json).git" "$RUNNER_TEMP/node"
           go run ./scripts/syncnode -check -source "$RUNNER_TEMP/node"
+          git -C "$RUNNER_TEMP/node" checkout "$(jq -r .commit UPSTREAM.json)" -- scripts/offline-guide.mjs apps/web/public/guides
+          node "$RUNNER_TEMP/node/scripts/offline-guide.mjs" local docs/guide/MSBOOST本地版使用指南.html
 
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
 
       - name: Vet
         run: go vet ./...
@@ -54,16 +56,22 @@ jobs:
           TEMP: ${{ runner.temp }}
         run: go test -count=1 ./...
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
+
+      - name: Audit application dependencies
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+          if ($LASTEXITCODE -ne 0) { throw 'govulncheck failed' }
+          npm audit --omit=dev --prefix frontend
 
       # Wails builds with -buildvcs=false, so the version carries the tag or
       # the commit.
       - name: Build MSBOOST-Local (Wails)
         shell: pwsh
         run: |
-          go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $version = $env:GITHUB_REF_NAME
             $cfg = Get-Content wails.json -Raw | ConvertFrom-Json
@@ -93,7 +101,7 @@ jobs:
           [IO.File]::WriteAllText((Join-Path $PWD "$dir/MSBOOST-Local-README.txt"), $readme.Replace("`r`n", "`n").Replace("`n", "`r`n"))
           (Get-ChildItem $dir -File) | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.Name } | Set-Content "$dir/MSBOOST-Local-SHA256SUMS.txt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MSBOOST-Local-${{ env.VERSION }}-win-x64
           path: build/release/
@@ -106,7 +114,7 @@ jobs:
           go build -trimpath -ldflags "-X main.version=$env:VERSION" -o build/cli/msboost-local-cli.exe ./cmd/msboost-local-cli
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: msboost-local-cli-windows-x64
           path: build/cli/
@@ -123,9 +131,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: MSBOOST-Local-${{ github.ref_name }}-win-x64
           path: package

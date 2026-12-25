@@ -44,7 +44,7 @@ const (
 	Relay                 Kind = "relay"                   // relay to one of the user's nodes
 	Forward               Kind = "forward"                 // relay to a friend's node, by address
 	RelayList             Kind = "relay-list"              // read the relays on a server
-	RelayManage           Kind = "relay-manage"            // pause, resume, restart, limit or delete relays
+	RelayManage           Kind = "relay-manage"            // pause, resume, restart, limit, upgrade or delete relays
 	RelayUninstallPreview Kind = "relay-uninstall-preview" // list what removing every relay removes
 	RelayUninstall        Kind = "relay-uninstall"         // remove every relay
 
@@ -83,7 +83,10 @@ func (k Kind) usesSession() bool {
 	return k == RelayList || k == RelayManage || k == RelayUninstallPreview
 }
 
-func (k Kind) timeout() time.Duration {
+func (k Kind) timeout(action string) time.Duration {
+	if k == RelayManage && action == "upgrade" {
+		k = Relay // same verified GOST download and fallback mirrors
+	}
 	switch k {
 	case Deploy, Upgrade:
 		return 45 * time.Minute
@@ -112,7 +115,7 @@ type Options struct {
 	RateMbps    int      // Relay, Forward; RelayManage with action "rate"
 	Target      string   // Forward: the friend's node as host:port
 	UDP         bool     // Forward: the friend's node also serves UDP
-	Action      string   // RelayManage: pause, resume, restart, rate or delete
+	Action      string   // RelayManage: pause, resume, restart, rate, upgrade or delete
 	Items       []string // RelayManage: managed relay IDs
 	DD          *executor.DDOptions
 }
@@ -163,6 +166,9 @@ type DDOutcome struct {
 // RelayRow is one managed relay on a server, with what this program knows
 // about it.
 type RelayRow struct {
+	GostVersion          string `json:"gostVersion"`
+	GostUpgradeAvailable bool   `json:"gostUpgradeAvailable"`
+
 	ID          string `json:"id"`
 	Role        string `json:"role"` // relay, front or route
 	Port        int    `json:"port"`
@@ -461,6 +467,9 @@ func (r *Runner) prepare(p *plan) error {
 		}
 		p.target, p.port = host, n
 	case RelayManage:
+		if opts.Action == "upgrade" && (len(opts.Items) != 1 || opts.RateMbps != 0) {
+			return errors.New("每次只能升级一条中转，不能同时修改带宽")
+		}
 		m := &executor.RelayManage{Action: opts.Action, Items: opts.Items}
 		if opts.Action == "rate" {
 			m.RateMbps = opts.RateMbps
@@ -660,7 +669,7 @@ func (r *Runner) launch(p *plan) (Event, error) {
 			return Event{}, errors.New("这台服务器上有操作正在进行，请等它结束")
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), p.kind.timeout())
+	ctx, cancel := context.WithTimeout(context.Background(), p.kind.timeout(p.opts.Action))
 	j := &job{event: Event{ID: newID(), ServerID: p.server.ID, Kind: p.kind, State: "running", Started: r.now().UnixMilli()}, servers: ids, cancel: cancel}
 	if p.front != nil {
 		j.event.FrontID = p.front.ID
@@ -760,7 +769,10 @@ func (r *Runner) run(ctx context.Context, j *job, p *plan) {
 			m.RateMbps = p.opts.RateMbps
 		}
 		task.Request = executor.Request{Kind: "relay-manage", SSH: p.conn, Manage: m}
-		state, out = r.finishManage(sv, m, e.Execute(ctx, task))
+		task.GostReport = m.Action == "upgrade"
+		res := e.Execute(ctx, task)
+		r.logGostDownload(res.GostDownload)
+		state, out = r.finishManage(sv, m, res)
 	case RelayUninstallPreview:
 		task.Request = executor.Request{Kind: "cleanup-preview", SSH: p.conn, Cleanup: &executor.CleanupOptions{Scope: "relay"}}
 		state, out, digest = finishPreview(e.Execute(ctx, task), "这台服务器上没有中转")
@@ -1082,7 +1094,8 @@ func (r *Runner) finishList(sv servers.Server, res executor.Result) (string, Out
 	}
 	rows := make([]RelayRow, 0, len(res.Inventory))
 	for _, e := range res.Inventory {
-		row := RelayRow{ID: e.ID, Role: e.Role, Port: e.Port, Entry: net.JoinHostPort(sv.Host, strconv.Itoa(e.Port)), RateMbps: e.RateMbps,
+		row := RelayRow{GostVersion: e.GostVersion, GostUpgradeAvailable: e.GostUpgradeAvailable,
+			ID: e.ID, Role: e.Role, Port: e.Port, Entry: net.JoinHostPort(sv.Host, strconv.Itoa(e.Port)), RateMbps: e.RateMbps,
 			Target: e.Target, State: e.State, Connections: e.Connections, CreatedAt: e.CreatedAt, Source: "unknown", UDP: e.UDP}
 		if l, ok := r.relays.Find(sv.ID, e.ID); ok {
 			row.Source, row.Remark = l.Kind, l.Remark
@@ -1109,6 +1122,29 @@ func (r *Runner) finishManage(sv servers.Server, m *executor.RelayManage, res ex
 		return "failed", failure(res)
 	}
 	out := Outcome{Managed: res.Managed}
+	if m.Action == "upgrade" {
+		if len(m.Items) != 1 || len(res.Managed) != 1 || res.Managed[0].ID != m.Items[0] {
+			return "failed", Outcome{Message: "无法确认升级结果，请刷新中转列表"}
+		}
+		item := res.Managed[0]
+		if item.OK {
+			out.Message = "中转核心已升级至 GOST " + installers.GostVersion()
+			return "succeeded", out
+		}
+		switch item.Error {
+		case "rolled_back":
+			out.Message = "升级失败，已恢复原核心"
+		case "rollback_failed":
+			out.Message = "升级失败，自动回滚也未完成，请立即检查中转服务"
+		case "unknown_version":
+			out.Message = "无法确认受管核心版本，已停止升级"
+		case "not_found":
+			out.Message = "未找到这条受管中转，请刷新列表"
+		default:
+			out.Message = "升级未完成，请刷新列表并检查中转服务状态"
+		}
+		return "failed", out
+	}
 	var deleted []string
 	failedCount := 0
 	for _, item := range res.Managed {

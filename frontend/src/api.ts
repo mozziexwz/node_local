@@ -51,6 +51,8 @@ export interface Hop {
 }
 
 export interface RelayRow {
+    gostVersion: string
+    gostUpgradeAvailable: boolean
     id: string
     role: string // relay, front or route
     port: number

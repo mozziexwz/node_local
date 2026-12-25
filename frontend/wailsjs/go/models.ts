@@ -43,6 +43,7 @@ export namespace executor {
 	    publicTCP: string;
 	    publicUDP?: string;
 	    game: string;
+	    fail2ban?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Health(source);
@@ -56,6 +57,7 @@ export namespace executor {
 	        this.publicTCP = source["publicTCP"];
 	        this.publicUDP = source["publicUDP"];
 	        this.game = source["game"];
+	        this.fail2ban = source["fail2ban"];
 	    }
 	}
 	export class Hop {
@@ -137,6 +139,7 @@ export namespace main {
 	    version: string;
 	    copyright: string;
 	    license: string;
+	    source: string;
 	    scripts: string;
 	    components: ComponentDTO[];
 	    serverSide: ComponentDTO[];
@@ -151,6 +154,7 @@ export namespace main {
 	        this.version = source["version"];
 	        this.copyright = source["copyright"];
 	        this.license = source["license"];
+	        this.source = source["source"];
 	        this.scripts = source["scripts"];
 	        this.components = this.convertValues(source["components"], ComponentDTO);
 	        this.serverSide = this.convertValues(source["serverSide"], ComponentDTO);
@@ -491,7 +495,23 @@ export namespace store {
 
 export namespace tasks {
 	
+	export class DDOutcome {
+	    port: number;
+	    login: string;
+
+	    static createFrom(source: any = {}) {
+	        return new DDOutcome(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.port = source["port"];
+	        this.login = source["login"];
+	    }
+	}
 	export class RelayRow {
+	    gostVersion: string;
+	    gostUpgradeAvailable: boolean;
 	    id: string;
 	    role: string;
 	    port: number;
@@ -511,6 +531,8 @@ export namespace tasks {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.gostVersion = source["gostVersion"];
+	        this.gostUpgradeAvailable = source["gostUpgradeAvailable"];
 	        this.id = source["id"];
 	        this.role = source["role"];
 	        this.port = source["port"];
@@ -540,6 +562,7 @@ export namespace tasks {
 	    share?: string;
 	    relays?: RelayRow[];
 	    managed?: executor.RelayManageResult[];
+	    dd?: DDOutcome;
 	
 	    static createFrom(source: any = {}) {
 	        return new Outcome(source);
@@ -561,6 +584,7 @@ export namespace tasks {
 	        this.share = source["share"];
 	        this.relays = this.convertValues(source["relays"], RelayRow);
 	        this.managed = this.convertValues(source["managed"], executor.RelayManageResult);
+	        this.dd = this.convertValues(source["dd"], DDOutcome);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

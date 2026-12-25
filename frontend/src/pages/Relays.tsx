@@ -56,10 +56,23 @@ export function Relays(props: {
                 setRows(r => ({...r, [t.serverId]: t.outcome?.relays ?? []}))
             }
             if ((t.finished ?? 0) < mounted.current) continue
+            if (t.kind === 'relay-list' && t.state !== 'succeeded') {
+                setRows(r => {
+                    const next = {...r}
+                    delete next[t.serverId]
+                    return next
+                })
+                setMessage(previous => ({
+                    kind: 'error',
+                    text: [previous?.text, t.outcome?.message || '读取中转列表失败'].filter(Boolean).join('。'),
+                }))
+            }
             if (t.kind === 'relay-manage' || t.kind === 'relay-uninstall') {
                 setMessage({kind: t.state === 'succeeded' ? 'info' : 'error', text: t.outcome?.message ?? ''})
                 const sv = server(t.serverId)
-                if (t.state === 'succeeded' && sv) launch(sv, 'relay-list', {}, '读取列表')
+                if (sv && (t.state === 'succeeded' || t.outcome?.managed?.some(item => item.error === 'rolled_back' || item.error === 'rollback_failed'))) {
+                    launch(sv, 'relay-list', {}, '读取列表')
+                }
             }
             if (t.kind === 'relay-uninstall-preview' && t.state === 'succeeded' && !(t.outcome?.items?.length)) {
                 setMessage({kind: 'info', text: t.outcome?.message ?? ''})
@@ -102,6 +115,18 @@ export function Relays(props: {
     }
     const manage = (row: RelayRow, action: string, rateMbps?: number) =>
         manageServer && launch(manageServer, 'relay-manage', {action, items: [row.id], rateMbps}, '确定')
+    const upgrade = async (row: RelayRow) => {
+        if (!manageServer || !row.gostUpgradeAvailable) return
+        const ok = await props.confirm('升级中转核心', <>
+            将 {manageServer.label} 端口 {row.port} 的 GOST v{row.gostVersion} 升级到 v3.3.3？
+            <p>运行中的中转会短暂断连，请避开游戏时段。暂停或停止的中转不会启动。</p>
+            保留端口、限速和使用者记录。新版启动失败时会尝试恢复旧版。
+        </>, '确认升级核心')
+        if (ok) {
+            setMessage(null)
+            await manage(row, 'upgrade')
+        }
+    }
     const remove = async (row: RelayRow) => {
         const consequence = {
             friend: '删除后朋友就连不上了，记得告诉他。',
@@ -173,10 +198,14 @@ export function Relays(props: {
                             <tbody>
                                 {shown.map(r => (
                                     <tr key={r.id}>
-                                        <td>{r.port}{r.udp && <span className="muted"> · 支持 UDP</span>}</td>
+                                        <td>{r.port}{r.udp && <span className="muted"> · 支持 UDP</span>}
+                                            <div className="muted">{r.gostVersion && r.gostVersion !== 'unknown' ? `GOST v${r.gostVersion}` : 'GOST 版本未知'}</div>
+                                        </td>
                                         <td>{r.target}</td>
                                         <td>{r.rateMbps} Mbps</td>
-                                        <td className={r.state === 'running' ? 'ok' : 'muted'}>{r.state === 'running' && <span className="dot"/>}{stateLabels[r.state] ?? r.state}</td>
+                                        <td className={r.state === 'running' ? 'ok' : 'muted'}>{r.state === 'running' && <span className="dot"/>}{stateLabels[r.state] ?? r.state}
+                                            {r.gostUpgradeAvailable && <div><button className="link" disabled={!!busy} onClick={() => upgrade(r)}>升级核心</button></div>}
+                                        </td>
                                         <td>{r.connections}</td>
                                         <td title={r.remark}>{sourceLabels[r.source] ?? r.source}{r.remark && r.remark !== sourceLabels[r.source] && ` · ${r.remark}`}</td>
                                         <td className="actions">
