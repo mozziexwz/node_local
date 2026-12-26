@@ -481,6 +481,25 @@ func TestSelfRelayWithFront(t *testing.T) {
 	}
 }
 
+func TestRelayRateBoundaries(t *testing.T) {
+	h := newHarness(t)
+	path := writeNodeConfig(t, h)
+	for _, kind := range []Kind{Relay, Forward, RelayManage} {
+		opts := Options{ConfigPath: path, Target: "9.9.9.9:30512", RateMbps: 51}
+		if kind == RelayManage {
+			opts.Action, opts.Items = "rate", []string{"testr"}
+		}
+		if _, err := h.runner.Start(kind, h.relay.ID, Secret{Password: sshPassword}, opts); err == nil || !strings.Contains(err.Error(), "1–50 Mbps") {
+			t.Fatalf("%s did not reject 51 Mbps: %v", kind, err)
+		}
+		opts.RateMbps = 50
+		final, _ := h.wait(h.start(kind, h.relay, opts).ID)
+		if final.State != "succeeded" {
+			t.Fatalf("%s at 50 Mbps: %+v", kind, final.Outcome)
+		}
+	}
+}
+
 func TestRelayRejectsBadOptions(t *testing.T) {
 	h := newHarness(t)
 	path := writeNodeConfig(t, h)
@@ -489,7 +508,7 @@ func TestRelayRejectsBadOptions(t *testing.T) {
 		"front is relay":   {ConfigPath: path, FrontID: h.relay.ID, FrontSecret: Secret{Password: "x"}},
 		"front is node":    {ConfigPath: path, FrontID: h.server.ID, FrontSecret: Secret{Password: "x"}},
 		"front no secret":  {ConfigPath: path, FrontID: h.front.ID},
-		"rate too high":    {ConfigPath: path, RateMbps: 11},
+		"rate too high":    {ConfigPath: path, RateMbps: 51},
 		"remark multiline": {ConfigPath: path, Remark: "a\nb"},
 	} {
 		if _, err := h.runner.Start(Relay, h.relay.ID, Secret{Password: sshPassword}, opts); err == nil {

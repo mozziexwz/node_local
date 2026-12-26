@@ -50,6 +50,12 @@ export interface Hop {
     udp?: boolean // also forwards UDP on fromPort
 }
 
+export const maxRelayRateMbps = 50
+
+export function validRelayRate(value: string) {
+    return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= maxRelayRateMbps
+}
+
 export interface RelayRow {
     gostVersion: string
     gostUpgradeAvailable: boolean

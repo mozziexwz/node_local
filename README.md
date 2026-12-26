@@ -2,7 +2,7 @@
 
 在自己的电脑上用 SSH 直接部署和管理 MSBOOST 节点与自备中转。SSH 密码或私钥只在本机内存里使用，不经过网站，也不保存到硬盘。
 
-> **v1.4.0 正在验收，尚未发布。** 本分支已同步网站 [v2.23.0](https://github.com/mozziexwz/node/releases/tag/v2.23.0)。详见[本版变更](docs/releases/v1.4.0.md)和[离线使用指南](docs/guide/MSBOOST本地版使用指南.html)。
+> **v1.4.0 正在验收，尚未发布。** 本分支已同步网站 [v2.23.1](https://github.com/mozziexwz/node/releases/tag/v2.23.1)。详见[本版变更](docs/releases/v1.4.0.md)和[离线使用指南](docs/guide/MSBOOST本地版使用指南.html)。
 
 > **当前正式版 [v1.3.1](https://github.com/mozziexwz/node_local/releases/tag/v1.3.1) 已于 2026-12-16 发布，合入网站 v2.22.3 引擎，修复新版节点和 UDP 中转的清理问题，恢复 DD 下载的 TLS 校验（[测试记录](docs/v1.3.1/README.md)）。**
 
@@ -13,7 +13,7 @@
 - 部署 MSBOOST 节点：与网站「部署 MSBOOST」使用同一个安装脚本，部署出的配置文件直接给 MSBOOST 启动器用。节点在同一端口同时提供 TCP 和 UDP，用哪种在启动器 v1.2.0 或更新版本里选。
 - 部署和升级节点时自动配置 fail2ban，保护服务器的 SSH；这台电脑所在的网段不会被封。
 - 保留配置升级/修复节点、取回配置、查看节点状态。
-- 自备中转（可加前置机）与中转服务器管理。v1.4.0 支持查看 GOST 版本，逐条升级 v3.3.0 至 v3.3.3。运行中的中转会短暂断连。
+- 自备中转（可加前置机）与中转服务器管理。自备中转与朋友中转的带宽为 1–50 Mbps，默认上下行各 5 Mbps。v1.4.0 支持查看 GOST 版本，逐条升级 v3.3.0 至 v3.3.3。运行中的中转会短暂断连。
 - 朋友中转：帮朋友建中转，或用朋友的中转生成新配置。双方只交换 IP 和端口，都不交出 SSH 或节点密码。
 - 节点支持 UDP 时，自备中转和朋友中转也中转 UDP。
 - 建中转时复用服务器上已有的中转组件；从 GitHub 下载慢时自动换用内置加速地址，每次下载都校验 sha256。
@@ -37,7 +37,7 @@
 执行引擎（`internal/executor`）、节点安装脚本（`installers/node/msboost.sh`）和 DD 用的 reinstall 脚本（`installers/reinstall/`，来自 [bin456789/reinstall](https://github.com/bin456789/reinstall) 的固定提交，GPL-3.0）原样复制自网站仓库 [mozziexwz/node](https://github.com/mozziexwz/node) 的固定版本，来源和每个文件的 sha256 记录在 [UPSTREAM.json](UPSTREAM.json)。这些文件不要手改，用同步工具更新：
 
 ```powershell
-go run ./scripts/syncnode -tag v2.23.0 -source ..\MSBOOST.DE
+go run ./scripts/syncnode -tag v2.23.1 -source ..\MSBOOST.DE
 go run ./scripts/syncnode -check -source ..\MSBOOST.DE
 node ../MSBOOST.DE/scripts/offline-guide.mjs local docs/guide/MSBOOST本地版使用指南.html
 ```

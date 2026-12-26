@@ -1,5 +1,5 @@
 import {ReactNode, useEffect, useState} from 'react'
-import {api, DDOptions, errorText, itemKind, keyType, kindLabels, minDDPassword, Probe, RelayRow, SecretKind, Server, TaskEvent, TaskKind} from '../api'
+import {api, DDOptions, errorText, itemKind, keyType, kindLabels, minDDPassword, Probe, RelayRow, SecretKind, Server, TaskEvent, TaskKind, maxRelayRateMbps, validRelayRate} from '../api'
 import {Banner, Dialog, Spinner} from '../components'
 
 // ServerDialog adds a server (reading and trusting its host key) or edits
@@ -428,7 +428,7 @@ export function RateDialog(props: {row: RelayRow, onClose: () => void, onSubmit:
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const n = Number(rate)
-    const valid = Number.isInteger(n) && n >= 1 && n <= 10
+    const valid = validRelayRate(rate)
     const submit = async () => {
         if (!valid || busy) return
         setBusy(true)
@@ -446,9 +446,9 @@ export function RateDialog(props: {row: RelayRow, onClose: () => void, onSubmit:
             <button className="primary" onClick={submit} disabled={busy || !valid}>{busy && <Spinner/>}保存</button>
         </>}>
             <div className="with">
-                <input value={rate} autoFocus style={{width: 70}} inputMode="numeric"
-                       onChange={e => setRate(e.target.value.replace(/\D/g, ''))} onKeyDown={e => e.key === 'Enter' && submit()}/>
-                <span className="muted">Mbps，上下行各，1–10</span>
+                <input aria-label="带宽（Mbps）" value={rate} autoFocus style={{width: 70}} inputMode="numeric"
+                       onChange={e => setRate(e.target.value)} onKeyDown={e => e.key === 'Enter' && submit()}/>
+                <span className="muted">Mbps，上下行各，1–{maxRelayRateMbps}</span>
             </div>
             <p className="hint">改带宽会重启这条中转，正在用它的连接可能会断开几秒。</p>
             {error && <Banner kind="error">{error}</Banner>}

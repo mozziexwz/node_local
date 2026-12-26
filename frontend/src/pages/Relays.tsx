@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
-import {api, busyEvent, ConfigItem, errorText, hostOf, Overview, RelayRow, sameHost, Server, shareEntry, TaskEvent} from '../api'
+import {api, busyEvent, ConfigItem, errorText, hostOf, Overview, RelayRow, sameHost, Server, shareEntry, TaskEvent, maxRelayRateMbps, validRelayRate} from '../api'
 import type {AskConfirm} from '../App'
 import {Banner, Card, Spinner} from '../components'
 import {RateDialog, UninstallDialog} from './dialogs'
@@ -93,7 +93,7 @@ export function Relays(props: {
     else if (sameHost(relay.host, node)) problem = '中转服务器就是这份配置的节点本身，请换一台中转服务器'
     else if (front && (front.id === relay.id || sameHost(front.host, relay.host))) problem = '前置机必须是中转服务器以外的另一台服务器'
     else if (front && sameHost(front.host, node)) problem = '前置机就是这份配置的节点本身，请换一台前置机，或者不用前置机'
-    else if (!Number.isInteger(rateNumber) || rateNumber < 1 || rateNumber > 10) problem = '带宽为 1–10 Mbps'
+    else if (!validRelayRate(rate)) problem = `带宽为 1–${maxRelayRateMbps} Mbps`
     const openLauncher = () => api.openLauncher().catch(e => showError(errorText(e)))
 
     const create = () => {
@@ -170,7 +170,7 @@ export function Relays(props: {
                     <label>备注</label>
                     <input value={remark} maxLength={60} onChange={e => setRemark(e.target.value)}/>
                     <label>带宽</label>
-                    <div className="rate"><input value={rate} inputMode="numeric" onChange={e => setRate(e.target.value.replace(/\D/g, ''))}/><span className="muted">Mbps，上下行各，1–10</span></div>
+                    <div className="rate"><input aria-label="带宽（Mbps）" value={rate} inputMode="numeric" onChange={e => setRate(e.target.value)}/><span className="muted">Mbps，上下行各，1–{maxRelayRateMbps}</span></div>
                     <span className={'hint wide' + (problem ? ' warn-text' : '')}>
                         {problem || `建好后生成「${remark.trim() || '自备中转'}.json」；帮朋友建中转请用「朋友中转」页`}
                     </span>

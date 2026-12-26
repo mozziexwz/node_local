@@ -427,7 +427,7 @@ func (r *Runner) prepare(p *plan) error {
 	switch p.kind {
 	case Relay, Forward:
 		if opts.RateMbps < 0 || opts.RateMbps > executor.MaxRelayRateMbps {
-			return errors.New("带宽必须为 1–10 Mbps")
+			return fmt.Errorf("带宽必须为 1–%d Mbps", executor.MaxRelayRateMbps)
 		}
 	}
 	switch p.kind {

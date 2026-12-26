@@ -141,6 +141,17 @@ func TestForwardRelayFetchesGostWithTheBuiltInMirrors(t *testing.T) {
 	}
 }
 
+func TestForwardRelayRateRange(t *testing.T) {
+	for mbps, want := range map[int]string{0: "625000", 1: "125000", 11: "1375000", 50: "6250000"} {
+		remote := forwardRemote()
+		job := Job{ID: "f1", Request: Request{SSH: localTestSSH(), RateMbps: mbps}}
+		result := forwardEngine(remote).ForwardRelay(context.Background(), job, "9.9.9.9", 30512, false)
+		if result.State != "succeeded" || scriptWith(remote.scripts, encodedAssignment("rate_bytes", want)) == "" {
+			t.Fatalf("rate %d: expected %s bytes per second per direction", mbps, want)
+		}
+	}
+}
+
 func TestForwardRelayRefusesBadTargets(t *testing.T) {
 	for name, tc := range map[string]struct {
 		host string
@@ -156,8 +167,8 @@ func TestForwardRelayRefusesBadTargets(t *testing.T) {
 			t.Errorf("%s: %+v after %d scripts", name, r, len(remote.scripts))
 		}
 	}
-	r := forwardEngine(forwardRemote()).ForwardRelay(context.Background(), Job{ID: "f1", Request: Request{SSH: localTestSSH(), RateMbps: 11}}, "9.9.9.9", 1, false)
+	r := forwardEngine(forwardRemote()).ForwardRelay(context.Background(), Job{ID: "f1", Request: Request{SSH: localTestSSH(), RateMbps: 51}}, "9.9.9.9", 1, false)
 	if r.State != "failed" {
-		t.Fatalf("rate 11 accepted: %+v", r)
+		t.Fatalf("rate 51 accepted: %+v", r)
 	}
 }

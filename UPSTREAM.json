@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/mozziexwz/node",
-  "tag": "v2.23.0",
-  "commit": "76b7eac7d25d1ed1da5ec3cb76942e4ee00a75a4",
+  "tag": "v2.23.1",
+  "commit": "494264732af0961d1a7c3ca6941168b4fc9c9703",
   "files": [
     {
       "path": "installers/gost.json",
@@ -132,7 +132,7 @@
     {
       "path": "internal/executor/relay_code_test.go",
       "from": "internal/executor/relay_code_test.go",
-      "sha256": "c4996af74233bb2829a31a67697f7df844472b4810326a570caa146488ac3ad5"
+      "sha256": "41113c3e67c40df1516885ad3611c9bbdc98244863aa69e055faa72865fc16f2"
     },
     {
       "path": "internal/executor/relay_manage.go",
@@ -197,7 +197,7 @@
     {
       "path": "internal/executor/validation.go",
       "from": "internal/executor/validation.go",
-      "sha256": "f3c1986f6bb99ad7257624307a51ef0d77e9165cf6fbd1a7fc868f1af37ba140"
+      "sha256": "9aba95c77637fc813782da4b0466a4cc4c784bbc5806c85926dcf358a3067581"
     },
     {
       "path": "internal/executor/verify.go",

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState} from 'react'
-import {api, busyEvent, ConfigItem, endpoints, errorText, FriendCheck, hostOf, mentionsUDP, Overview, TaskEvent} from '../api'
+import {api, busyEvent, ConfigItem, endpoints, errorText, FriendCheck, hostOf, mentionsUDP, Overview, TaskEvent, maxRelayRateMbps, validRelayRate} from '../api'
 import {Banner, Card, Spinner} from '../components'
 import {useLaunch} from './launch'
 
@@ -62,7 +62,7 @@ function RelayForFriend(props: {
     const udp = mentionsUDP(text)
     const task = relay && props.tasks[relay.id]?.kind === 'forward' ? props.tasks[relay.id] : undefined
     const rateNumber = Number(rate)
-    const ready = relay && target && Number.isInteger(rateNumber) && rateNumber >= 1 && rateNumber <= 10 && !busyEvent(props.tasks, relay.id)
+    const ready = relay && target && validRelayRate(rate) && !busyEvent(props.tasks, relay.id)
 
     const create = () => {
         if (!relay || !ready) return
@@ -90,8 +90,8 @@ function RelayForFriend(props: {
                 <div className="with">
                     <input value={remark} maxLength={60} placeholder="朋友的名字" style={{width: 150}} onChange={e => setRemark(e.target.value)}/>
                     <span className="muted">带宽</span>
-                    <input value={rate} style={{width: 52}} inputMode="numeric" onChange={e => setRate(e.target.value.replace(/\D/g, ''))}/>
-                    <span className="muted">Mbps（1–10）</span>
+                    <input aria-label="带宽（Mbps）" value={rate} style={{width: 52}} inputMode="numeric" onChange={e => setRate(e.target.value)}/>
+                    <span className="muted">Mbps（1–{maxRelayRateMbps}）</span>
                     <button className="primary" style={{marginLeft: 'auto'}} disabled={!ready} onClick={create}>创建中转</button>
                 </div>
             </div>
